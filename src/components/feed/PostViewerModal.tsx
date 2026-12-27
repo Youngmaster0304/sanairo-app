@@ -134,6 +134,7 @@ const PostViewerInner: React.FC<{ post: PostWithAuthor; onOpenComments: (postId:
   const [likeCount, setLikeCount] = useState(post.like_count || 0);
   const [actionsOpen, setActionsOpen] = useState(false);
   const [carouselIndex, setCarouselIndex] = useState(0);
+  const [mediaAspect, setMediaAspect] = useState<number | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
 
   const overlayId = useId();
@@ -239,7 +240,7 @@ const PostViewerInner: React.FC<{ post: PostWithAuthor; onOpenComments: (postId:
         role="dialog"
         aria-modal="true"
         aria-label={`Post by @${post.author.username}`}
-        className={`flex h-full w-full flex-col overflow-hidden md:h-[min(92vh,820px)] md:w-[520px] md:rounded-2xl md:border ${panel} ${hairline}`}
+        className={`flex h-[min(100dvh,100%)] w-full flex-col overflow-hidden md:h-[min(92vh,820px)] md:w-[520px] md:rounded-2xl md:border ${panel} ${hairline}`}
       >
         {/* Header */}
         <div className={`flex shrink-0 items-center justify-between gap-2 border-b px-3 py-2.5 ${hairline}`}>
@@ -286,7 +287,9 @@ const PostViewerInner: React.FC<{ post: PostWithAuthor; onOpenComments: (postId:
             positioned inside this box so it can never collapse into a side
             column or get cropped by flex sizing. */}
         {items.length > 0 && (
-          <div className="relative flex min-h-0 w-full flex-1 items-center justify-center overflow-hidden bg-black">
+          <div
+            className="relative flex aspect-[4/5] max-h-[65dvh] w-full shrink-0 items-center justify-center overflow-hidden bg-black md:mx-auto md:w-[520px]"
+          >
             {isCarousel ? (
               <>
                 <div
@@ -308,7 +311,14 @@ const PostViewerInner: React.FC<{ post: PostWithAuthor; onOpenComments: (postId:
                           loading="lazy"
                           decoding="async"
                           draggable={false}
+                          onLoad={(e) => {
+                            const el = e.currentTarget;
+                            if (el.naturalWidth > 0 && el.naturalHeight > 0) {
+                              setMediaAspect(el.naturalWidth / el.naturalHeight);
+                            }
+                          }}
                           className="absolute inset-0 h-full w-full object-contain"
+                          style={{ objectPosition: 'center' }}
                         />
                       )}
                     </div>
@@ -355,7 +365,14 @@ const PostViewerInner: React.FC<{ post: PostWithAuthor; onOpenComments: (postId:
                 src={items[0].url}
                 alt={post.caption || 'Sanairo post media'}
                 draggable={false}
+                onLoad={(e) => {
+                  const el = e.currentTarget;
+                  if (el.naturalWidth > 0 && el.naturalHeight > 0) {
+                    setMediaAspect(el.naturalWidth / el.naturalHeight);
+                  }
+                }}
                 className="absolute inset-0 h-full w-full object-contain"
+                style={{ objectPosition: 'center' }}
               />
             )}
           </div>
