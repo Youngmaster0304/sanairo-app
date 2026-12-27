@@ -29,6 +29,7 @@ export const DesktopSidebar: React.FC = () => {
     setNotificationsOpen,
     setMessagesOpen,
     isDarkMode,
+    themeMode,
     toggleDarkMode,
   } = useUIStore();
   const { user, signOut } = useAuthStore();
@@ -109,15 +110,15 @@ export const DesktopSidebar: React.FC = () => {
         <button
           type="button"
           onClick={toggleDarkMode}
-          aria-label={isDarkMode ? 'Switch to light mode' : 'Switch to dark mode'}
-          title={isDarkMode ? 'Light mode' : 'Dark mode'}
+          aria-label={`Theme: ${themeMode}; currently ${isDarkMode ? 'dark' : 'light'}. Activate to change`}
+          title={`Theme: ${themeMode} (click to cycle System, Light, Dark)`}
           className={`flex w-full items-center rounded-[14px] px-3 py-2.5 text-[15px] transition-colors ${idle} ${
             isDarkMode ? 'hover:bg-white/[0.06]' : 'hover:bg-slate-100'
           }`}
         >
           {isDarkMode ? <Sun className="h-[22px] w-[22px] stroke-[1.8px]" /> : <Moon className="h-[22px] w-[22px] stroke-[1.8px]" />}
           <span className="ml-4 hidden whitespace-nowrap group-hover:inline">
-            {isDarkMode ? 'Light mode' : 'Dark mode'}
+            {themeMode === 'system' ? 'System theme' : isDarkMode ? 'Dark mode' : 'Light mode'}
           </span>
         </button>
 

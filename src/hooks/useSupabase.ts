@@ -768,29 +768,90 @@ export function useAddComment() {
   });
 }
 
+const commentLikeQueues = new Map<string, Promise<void>>();
+const commentLikeRevisions = new Map<string, number>();
+let nextCommentLikeRevision = 0;
+
 export function useToggleCommentLike() {
   const queryClient = useQueryClient();
 
-  return useMutation({
-    mutationFn: async ({ commentId, isLiked }: { commentId: string; postId: string; isLiked: boolean }) => {
-      const { data: { user } } = await supabase.auth.getUser();
-      if (!user) throw new Error('Not authenticated');
+  return useMutation<
+    void,
+    Error,
+    { commentId: string; postId: string; isLiked: boolean },
+    { revision: number; wasLiked: boolean; wasCount: number; hasCachedComment: boolean }
+  >({
+    mutationFn: async ({ commentId, isLiked }) => {
+      // Read the already-restored Zustand session locally; auth.getUser() makes
+      // an extra network request before every like and was adding visible delay.
+      const userId = useAuthStore.getState().user?.id;
+      if (!userId) throw new Error('Not authenticated');
 
-      if (isLiked) {
-        const { error } = await supabase
-          .from('comment_likes')
-          .delete()
-          .eq('comment_id', commentId)
-          .eq('user_id', user.id);
-        if (error) throw error;
-      } else {
-        const { error } = await supabase
-          .from('comment_likes')
-          .insert({ comment_id: commentId, user_id: user.id });
-        if (error) throw error;
+      // Preserve tap order on the server when people quickly like then unlike.
+      const previousRequest = commentLikeQueues.get(commentId) || Promise.resolve();
+      const request = previousRequest.catch(() => {}).then(async () => {
+        if (isLiked) {
+          const { error } = await supabase
+            .from('comment_likes')
+            .delete()
+            .eq('comment_id', commentId)
+            .eq('user_id', userId);
+          if (error) throw error;
+        } else {
+          const { error } = await supabase
+            .from('comment_likes')
+            .insert({ comment_id: commentId, user_id: userId });
+          if (error) throw error;
+        }
+      });
+      commentLikeQueues.set(commentId, request);
+      try {
+        await request;
+      } finally {
+        if (commentLikeQueues.get(commentId) === request) commentLikeQueues.delete(commentId);
       }
     },
-    onSuccess: (_data, variables) => {
+    onMutate: async ({ commentId, postId, isLiked }) => {
+      const queryKey = ['comments', postId] as const;
+      await queryClient.cancelQueries({ queryKey });
+      const previous = queryClient.getQueryData<Comment[]>(queryKey);
+      const cachedComment = previous?.find((comment) => comment.id === commentId);
+      const revision = ++nextCommentLikeRevision;
+      commentLikeRevisions.set(commentId, revision);
+
+      if (cachedComment) {
+        queryClient.setQueryData<Comment[]>(queryKey, (current) =>
+          current?.map((comment) =>
+            comment.id === commentId
+              ? {
+                  ...comment,
+                  is_liked_by_user: !isLiked,
+                  like_count: Math.max(0, (comment.like_count || 0) + (isLiked ? -1 : 1)),
+                }
+              : comment
+          )
+        );
+      }
+      return {
+        revision,
+        wasLiked: !!cachedComment?.is_liked_by_user,
+        wasCount: cachedComment?.like_count || 0,
+        hasCachedComment: !!cachedComment,
+      };
+    },
+    onError: (_error, variables, context) => {
+      if (!context?.hasCachedComment || commentLikeRevisions.get(variables.commentId) !== context.revision) return;
+      queryClient.setQueryData<Comment[]>(['comments', variables.postId], (current) =>
+        current?.map((comment) =>
+          comment.id === variables.commentId && comment.is_liked_by_user === !context.wasLiked
+            ? { ...comment, is_liked_by_user: context.wasLiked, like_count: context.wasCount }
+            : comment
+        )
+      );
+    },
+    onSettled: (_data, _error, variables, context) => {
+      if (!context || commentLikeRevisions.get(variables.commentId) !== context.revision) return;
+      commentLikeRevisions.delete(variables.commentId);
       queryClient.invalidateQueries({ queryKey: ['comments', variables.postId] });
     },
   });

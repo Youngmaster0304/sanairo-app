@@ -47,7 +47,7 @@ function describe(n: NotificationRow): { title: string; body: string } {
 }
 
 export const NotificationsModal: React.FC = () => {
-  const { isNotificationsOpen, setNotificationsOpen, showToast } = useUIStore();
+  const { isNotificationsOpen, setNotificationsOpen, showToast, isDarkMode } = useUIStore();
   const [activeGroup, setActiveGroup] = useState<Group>('social');
 
   const { data: notifications = [], isLoading } = useNotifications();
@@ -74,13 +74,13 @@ export const NotificationsModal: React.FC = () => {
     >
       <div className="space-y-4">
         {/* Grouped Sub-tab Segmented Control */}
-        <div className="flex items-center justify-around bg-[#1A1A1A] p-1 rounded-full border border-white/10 text-xs font-semibold">
+        <div className={`flex items-center justify-around rounded-full border p-1 text-xs font-semibold ${isDarkMode ? 'border-white/10 bg-[#1A1A1A]' : 'border-black/10 bg-slate-100'}`}>
           <button
             onClick={() => setActiveGroup('social')}
             className={`flex-1 py-1.5 rounded-full flex items-center justify-center gap-1.5 transition-all ${
               activeGroup === 'social'
                 ? 'bg-[#FF2E88] text-white font-bold shadow'
-                : 'text-[#9A9A9A] hover:text-white'
+                : isDarkMode ? 'text-[#9A9A9A] hover:text-white' : 'text-slate-500 hover:text-slate-900'
             }`}
           >
             <Heart className="w-3.5 h-3.5 fill-current" />
@@ -92,7 +92,7 @@ export const NotificationsModal: React.FC = () => {
             className={`flex-1 py-1.5 rounded-full flex items-center justify-center gap-1.5 transition-all ${
               activeGroup === 'community'
                 ? 'bg-[#3DDC84] text-[#0D0D0D] font-bold shadow'
-                : 'text-[#9A9A9A] hover:text-white'
+                : isDarkMode ? 'text-[#9A9A9A] hover:text-white' : 'text-slate-500 hover:text-slate-900'
             }`}
           >
             <Users className="w-3.5 h-3.5" />
@@ -105,7 +105,7 @@ export const NotificationsModal: React.FC = () => {
           {isLoading && <ListSkeleton rows={4} />}
 
           {!isLoading && visible.length === 0 && (
-            <div className="py-10 text-center text-[#9A9A9A] text-sm">
+            <div className={`py-10 text-center text-sm ${isDarkMode ? 'text-[#9A9A9A]' : 'text-slate-500'}`}>
               Nothing here yet. We'll let you know when something lands. 🔔
             </div>
           )}
@@ -142,8 +142,10 @@ export const NotificationsModal: React.FC = () => {
                 key={n.id}
                 className={`w-full rounded-xl border p-3 transition-all ${
                   unread
-                    ? `bg-[#1A1A1A] ${a.border} ${a.glow}`
-                    : 'bg-[#161616] border-white/5 opacity-80'
+                    ? `${isDarkMode ? 'bg-[#1A1A1A]' : 'bg-white'} ${a.border} ${a.glow}`
+                    : isDarkMode
+                      ? 'border-white/5 bg-[#161616] opacity-80'
+                      : 'border-black/5 bg-slate-50 opacity-80'
                 }`}
               >
                 <button
@@ -155,10 +157,10 @@ export const NotificationsModal: React.FC = () => {
                 >
                   <div className="flex items-center justify-between mb-1">
                     <span className={`text-xs font-bold ${a.text} font-display`}>{title}</span>
-                    <span className="text-[10px] text-[#9A9A9A]">{timeAgo(n.created_at)}</span>
+                    <span className={`text-[10px] ${isDarkMode ? 'text-[#9A9A9A]' : 'text-slate-500'}`}>{timeAgo(n.created_at)}</span>
                   </div>
                   {body && (
-                    <p className="text-xs text-[#F5F5F5]/90 leading-relaxed font-body">{body}</p>
+                    <p className={`font-body text-xs leading-relaxed ${isDarkMode ? 'text-[#F5F5F5]/90' : 'text-slate-700'}`}>{body}</p>
                   )}
                 </button>
                 {requesterId && (
@@ -175,7 +177,7 @@ export const NotificationsModal: React.FC = () => {
                       type="button"
                       disabled={respond.isPending}
                       onClick={() => handleRespond('decline')}
-                      className="ripple-host flex flex-1 items-center justify-center gap-1 rounded-lg bg-white/10 py-1.5 text-xs font-semibold text-white disabled:opacity-60"
+                      className={`ripple-host flex flex-1 items-center justify-center gap-1 rounded-lg py-1.5 text-xs font-semibold disabled:opacity-60 ${isDarkMode ? 'bg-white/10 text-white' : 'bg-slate-100 text-slate-800'}`}
                     >
                       <X className="h-3.5 w-3.5" /> Decline
                     </button>

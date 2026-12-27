@@ -33,6 +33,7 @@ export const ReelsView: React.FC<ReelsViewProps> = ({ onOpenComments }) => {
   const setReelFocusPostId = useUIStore((s) => s.setReelFocusPostId);
   const setComposerOpen = useUIStore((s) => s.setComposerOpen);
   const setActiveTab = useUIStore((s) => s.setActiveTab);
+  const setPublicProfileUsername = useUIStore((s) => s.setPublicProfileUsername);
 
   // Tapping a video in the home feed lands here: scroll that reel into view.
   useEffect(() => {
@@ -104,7 +105,14 @@ export const ReelsView: React.FC<ReelsViewProps> = ({ onOpenComments }) => {
   return (
     <div className="no-scrollbar h-[calc(100vh-4rem)] snap-y snap-mandatory overflow-y-auto bg-black supports-[height:100dvh]:h-[calc(100dvh-4rem)] lg:mx-auto lg:my-6 lg:h-[calc(100vh-3rem)] lg:max-w-[430px] lg:rounded-[28px] lg:shadow-[0_40px_100px_-40px_rgba(0,0,0,0.95)] lg:ring-1 lg:ring-white/10">
       {reels.map((post) => (
-        <ReelItem key={post.id} post={post} onOpenComments={onOpenComments} muted={!soundOn} onToggleMute={toggleSound} />
+        <ReelItem
+          key={post.id}
+          post={post}
+          onOpenComments={onOpenComments}
+          muted={!soundOn}
+          onToggleMute={toggleSound}
+          onOpenProfile={setPublicProfileUsername}
+        />
       ))}
     </div>
   );
@@ -115,7 +123,8 @@ const ReelItem: React.FC<{
   onOpenComments: (postId: string) => void;
   muted: boolean;
   onToggleMute: () => void;
-}> = ({ post, onOpenComments, muted, onToggleMute }) => {
+  onOpenProfile: (username: string) => void;
+}> = ({ post, onOpenComments, muted, onToggleMute, onOpenProfile }) => {
   const like = useToggleLike();
   const toggleSave = useToggleSave();
   const { showToast } = useUIStore();
@@ -125,6 +134,10 @@ const ReelItem: React.FC<{
   const [buffering, setBuffering] = useState(true);
   const [captionExpanded, setCaptionExpanded] = useState(false);
   const isVideo = post.media_type === 'video';
+  const authorUsername = post.author.username.trim();
+  const openAuthorProfile = () => {
+    if (authorUsername) onOpenProfile(authorUsername);
+  };
   const poster = post.media_url ? videoPosterUrl(post.media_url) : null;
 
   // Keep the element's muted property in step with the shared preference.
@@ -231,12 +244,25 @@ const ReelItem: React.FC<{
       {/* Author + caption */}
       <div className="absolute inset-x-0 bottom-0 px-4 pb-7 pr-20 text-white">
         <div className="mb-2.5 flex items-center gap-2.5">
-          <div className="rounded-full p-[1.5px] story-ring">
-            <div className="rounded-full p-[1.5px] bg-black/80">
-              <Avatar src={post.author.avatar_url} alt={post.author.username} size="sm" />
-            </div>
-          </div>
-          <span className="text-[13.5px] font-bold tracking-[-0.01em]">{post.author.username}</span>
+          <button
+            type="button"
+            aria-label={authorUsername ? `View ${authorUsername}'s profile` : 'Profile unavailable'}
+            disabled={!authorUsername}
+            onClick={openAuthorProfile}
+            className="rounded-full p-[1.5px] story-ring transition-transform active:scale-95 disabled:cursor-default"
+          >
+            <span className="block rounded-full bg-black/80 p-[1.5px]">
+              <Avatar src={post.author.avatar_url} alt="" size="sm" />
+            </span>
+          </button>
+          <button
+            type="button"
+            onClick={openAuthorProfile}
+            disabled={!authorUsername}
+            className="text-left text-[13.5px] font-bold tracking-[-0.01em] transition-opacity hover:opacity-80 active:opacity-70 disabled:cursor-default"
+          >
+            {authorUsername || 'Sanairo member'}
+          </button>
           <span className="rounded-full bg-white/10 px-2 py-0.5 text-[10px] font-semibold text-white/70">
             {timeAgo(post.created_at)}
           </span>

@@ -62,10 +62,11 @@ export const PostComposerModal: React.FC = () => {
     const picked = Array.from(e.target.files || []);
     e.target.value = '';
     if (picked.length === 0) return;
-    if (picked.some((f) => f.type.startsWith('video/'))) {
-      // Carousels are for photos; a video post is a single clip.
-      applySelectedFiles([picked[0]]);
-      setError('Video posts use a single clip — pick photos only for a carousel.');
+    const videos = picked.filter((file) => file.type.startsWith('video/'));
+    if (videos.length > 0) {
+      // A video is a single-media post; selecting one should not surface an
+      // error. If the picker returns mixed media, use the first selected clip.
+      applySelectedFiles([videos[0]]);
       return;
     }
     applySelectedFiles(picked.slice(0, 10));
@@ -338,7 +339,7 @@ export const PostComposerModal: React.FC = () => {
               value={caption}
               onChange={(e) => setCaption(e.target.value)}
               placeholder="Write a caption… (optional)"
-              className={`w-full text-sm resize-none outline-none min-h-[80px] bg-transparent ${ink} placeholder-gray-400`}
+              className={`w-full min-h-[80px] resize-none bg-transparent text-sm focus-visible:ring-2 focus-visible:ring-[#0095F6] ${ink} placeholder-gray-400`}
               maxLength={2200}
             />
             <div className={`text-right text-[10px] ${soft}`}>
@@ -385,7 +386,7 @@ export const PostComposerModal: React.FC = () => {
                 placeholder="Add your own tag…"
                 maxLength={24}
                 aria-label="Custom tag"
-                className={`min-w-0 flex-1 rounded-full border-none px-4 py-2 text-xs outline-none focus:ring-2 focus:ring-[#0095F6] ${fieldCls}`}
+                className={`min-w-0 flex-1 rounded-full border-none px-4 py-2 text-xs focus-visible:ring-2 focus-visible:ring-[#0095F6] ${fieldCls}`}
               />
               <button
                 type="button"

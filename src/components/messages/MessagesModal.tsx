@@ -19,7 +19,7 @@ import {
 
 /** Full-screen direct-message surface: thread list, people picker, chat. */
 export const MessagesModal: React.FC = () => {
-  const { isMessagesOpen, setMessagesOpen, showToast } = useUIStore();
+  const { isMessagesOpen, setMessagesOpen, showToast, isDarkMode } = useUIStore();
   const me = useAuthStore((s) => s.user);
   const [activeConversation, setActiveConversation] = useState<string | null>(null);
   const [picking, setPicking] = useState(false);
@@ -57,7 +57,7 @@ export const MessagesModal: React.FC = () => {
   };
 
   return (
-    <div className="fixed inset-0 z-[60] flex flex-col bg-white animate-fade-in lg:inset-y-6 lg:left-1/2 lg:right-auto lg:w-[720px] lg:-translate-x-1/2 lg:overflow-hidden lg:rounded-2xl lg:border lg:border-gray-200 lg:shadow-2xl">
+    <div className={`fixed inset-0 z-[60] flex flex-col animate-fade-in lg:inset-y-6 lg:left-1/2 lg:right-auto lg:w-[720px] lg:-translate-x-1/2 lg:overflow-hidden lg:rounded-2xl lg:border lg:shadow-2xl ${isDarkMode ? 'bg-[#0A0A0B] text-[#F5F5F5] lg:border-white/10' : 'bg-white text-slate-900 lg:border-gray-200'}`}>
       {activeConversation ? (
         <ChatThread
           conversationId={activeConversation}
@@ -66,14 +66,14 @@ export const MessagesModal: React.FC = () => {
         />
       ) : (
         <>
-          <div className="flex items-center justify-between border-b border-gray-100 px-4 py-3">
+          <div className={`flex items-center justify-between border-b px-4 py-3 ${isDarkMode ? 'border-white/10' : 'border-gray-100'}`}>
             <div className="flex items-center gap-3">
               {picking ? (
                 <button onClick={() => setPicking(false)} aria-label="Back" className="p-1">
-                  <ArrowLeft className="h-6 w-6 text-black" />
+                  <ArrowLeft className={`h-6 w-6 ${isDarkMode ? 'text-[#F5F5F5]' : 'text-black'}`} />
                 </button>
               ) : null}
-              <h2 className="text-base font-bold text-black">
+              <h2 className={`text-base font-bold ${isDarkMode ? 'text-[#F5F5F5]' : 'text-black'}`}>
                 {picking ? 'New message' : 'Messages'}
               </h2>
             </div>
@@ -88,19 +88,19 @@ export const MessagesModal: React.FC = () => {
                 </button>
               )}
               <button onClick={close} aria-label="Close messages" className="p-1">
-                <X className="h-6 w-6 text-black" />
+                <X className={`h-6 w-6 ${isDarkMode ? 'text-[#F5F5F5]' : 'text-black'}`} />
               </button>
             </div>
           </div>
 
-          <div className="border-b border-gray-100 px-4 py-2">
-            <div className="flex items-center gap-2 rounded-xl bg-gray-100 px-3 py-2">
+          <div className={`border-b px-4 py-2 ${isDarkMode ? 'border-white/10' : 'border-gray-100'}`}>
+            <div className={`flex items-center gap-2 rounded-xl px-3 py-2 ${isDarkMode ? 'bg-white/[0.07]' : 'bg-gray-100'}`}>
               <Search className="h-4 w-4 text-gray-400" />
               <input
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder={picking ? 'Search people' : 'Search messages'}
-                className="w-full bg-transparent text-sm text-black placeholder-gray-400 outline-none"
+                className={`w-full bg-transparent text-sm placeholder-gray-400 focus-visible:ring-2 focus-visible:ring-[#0095F6] ${isDarkMode ? 'text-[#F5F5F5]' : 'text-black'}`}
               />
             </div>
           </div>
@@ -133,18 +133,19 @@ const ConversationList: React.FC<{ search: string; onOpen: (id: string) => void;
   myId,
 }) => {
   const { data = [], isLoading } = useConversations();
+  const { isDarkMode, setPublicProfileUsername } = useUIStore();
   const q = search.trim().toLowerCase();
   const visible = q
     ? data.filter((c) => (c.other?.username || '').toLowerCase().includes(q))
     : data;
 
-  if (isLoading) return <div className="py-10 text-center text-sm text-gray-400 animate-pulse">Loading…</div>;
+  if (isLoading) return <div className={`animate-pulse py-10 text-center text-sm ${isDarkMode ? 'text-gray-400' : 'text-gray-500'}`}>Loading…</div>;
 
   if (visible.length === 0) {
     return (
       <div className="flex flex-1 flex-col items-center justify-center px-8 text-center">
-        <p className="text-sm font-semibold text-black">No messages yet</p>
-        <p className="mt-1 text-xs text-gray-500">
+        <p className={`text-sm font-semibold ${isDarkMode ? 'text-[#F5F5F5]' : 'text-black'}`}>No messages yet</p>
+        <p className={`mt-1 text-xs ${isDarkMode ? 'text-gray-400' : 'text-gray-500'}`}>
           Tap + to start a private conversation with someone on Sanairo.
         </p>
       </div>
@@ -157,29 +158,42 @@ const ConversationList: React.FC<{ search: string; onOpen: (id: string) => void;
         const name = c.other?.username || 'Sanairo member';
         const mine = c.lastMessage?.sender_id === myId;
         return (
-          <button
+          <div
             key={c.id}
-            onClick={() => onOpen(c.id)}
-            className="flex w-full items-center gap-3 border-b border-gray-50 px-4 py-3 text-left hover:bg-gray-50"
+            className={`flex w-full items-center gap-3 border-b px-4 py-3 ${isDarkMode ? 'border-white/[0.06] hover:bg-white/[0.04]' : 'border-gray-50 hover:bg-gray-50'}`}
           >
-            <Avatar src={c.other?.avatar_url} alt={name} size="md" />
-            <div className="min-w-0 flex-1">
-              <div className="flex items-baseline justify-between gap-2">
-                <span className="truncate text-sm font-semibold text-black">{name}</span>
-                <span className="shrink-0 text-[10px] text-gray-400">
-                  {c.lastMessage ? timeAgo(c.lastMessage.created_at) : ''}
+            <button
+              type="button"
+              aria-label={`View ${name}'s profile`}
+              disabled={!c.other?.username}
+              onClick={() => c.other?.username && setPublicProfileUsername(c.other.username)}
+              className="shrink-0 rounded-full transition-transform active:scale-95 disabled:cursor-default"
+            >
+              <Avatar src={c.other?.avatar_url} alt="" size="md" />
+            </button>
+            <button
+              type="button"
+              onClick={() => onOpen(c.id)}
+              className="flex min-w-0 flex-1 items-center gap-3 text-left"
+            >
+              <span className="min-w-0 flex-1">
+                <span className="flex items-baseline justify-between gap-2">
+                  <span className={`truncate text-sm font-semibold ${isDarkMode ? 'text-[#F5F5F5]' : 'text-black'}`}>{name}</span>
+                  <span className="shrink-0 text-[10px] text-gray-400">
+                    {c.lastMessage ? timeAgo(c.lastMessage.created_at) : ''}
+                  </span>
                 </span>
-              </div>
-              <p className={`truncate text-xs ${c.unread > 0 ? 'font-semibold text-black' : 'text-gray-500'}`}>
-                {c.lastMessage ? `${mine ? 'You: ' : ''}${c.lastMessage.body}` : 'Say hello 👋'}
-              </p>
-            </div>
-            {c.unread > 0 && (
-              <span className="flex h-5 min-w-5 items-center justify-center rounded-full bg-[#0095F6] px-1.5 text-[10px] font-bold text-white">
-                {c.unread > 9 ? '9+' : c.unread}
+                <span className={`block truncate text-xs ${c.unread > 0 ? `font-semibold ${isDarkMode ? 'text-[#F5F5F5]' : 'text-black'}` : isDarkMode ? 'text-[#9A9A9A]' : 'text-gray-500'}`}>
+                  {c.lastMessage ? `${mine ? 'You: ' : ''}${c.lastMessage.body}` : 'Say hello 👋'}
+                </span>
               </span>
-            )}
-          </button>
+              {c.unread > 0 && (
+                <span className="flex h-5 min-w-5 items-center justify-center rounded-full bg-[#0095F6] px-1.5 text-[10px] font-bold text-white">
+                  {c.unread > 9 ? '9+' : c.unread}
+                </span>
+              )}
+            </button>
+          </div>
         );
       })}
     </div>
@@ -191,6 +205,7 @@ const PeoplePicker: React.FC<{ search: string; onOpen: (conversationId: string) 
   onOpen,
 }) => {
   const { data = [], isLoading } = usePeopleDirectory(search);
+  const isDarkMode = useUIStore((s) => s.isDarkMode);
   const start = useStartConversation();
   const [error, setError] = useState<string | null>(null);
 
@@ -213,19 +228,19 @@ const PeoplePicker: React.FC<{ search: string; onOpen: (conversationId: string) 
       )}
       {isLoading && <ListSkeleton rows={5} />}
       {!isLoading && data.length === 0 && (
-        <div className="py-10 text-center text-sm text-gray-500">No people found.</div>
+        <div className={`py-10 text-center text-sm ${isDarkMode ? 'text-gray-400' : 'text-gray-500'}`}>No people found.</div>
       )}
       {data.map((p) => (
         <button
           key={p.id}
           onClick={() => handlePick(p.id)}
           disabled={start.isPending}
-          className="flex w-full items-center gap-3 border-b border-gray-50 px-4 py-3 text-left hover:bg-gray-50 disabled:opacity-60"
+          className={`flex w-full items-center gap-3 border-b px-4 py-3 text-left disabled:opacity-60 ${isDarkMode ? 'border-white/[0.06] hover:bg-white/[0.04]' : 'border-gray-50 hover:bg-gray-50'}`}
         >
           <Avatar src={p.avatar_url} alt={p.username} size="md" />
           <div className="min-w-0">
-            <p className="truncate text-sm font-semibold text-black">{p.username}</p>
-            {p.display_name && <p className="truncate text-xs text-gray-500">{p.display_name}</p>}
+            <p className={`truncate text-sm font-semibold ${isDarkMode ? 'text-[#F5F5F5]' : 'text-black'}`}>{p.username}</p>
+            {p.display_name && <p className={`truncate text-xs ${isDarkMode ? 'text-gray-400' : 'text-gray-500'}`}>{p.display_name}</p>}
           </div>
         </button>
       ))}
@@ -239,6 +254,7 @@ const ChatThread: React.FC<{
   onClose: () => void;
 }> = ({ conversationId, onBack, onClose }) => {
   const me = useAuthStore((s) => s.user);
+  const { isDarkMode, setPublicProfileUsername } = useUIStore();
   const { data: conversations = [] } = useConversations();
   const { data: messages = [], isLoading } = useThreadMessages(conversationId);
   const send = useSendMessage();
@@ -266,7 +282,8 @@ const ChatThread: React.FC<{
     },
   });
 
-  const otherName = thread?.other?.username || fallbackOther?.username || 'Conversation';
+  const otherProfileUsername = thread?.other?.username || fallbackOther?.username || null;
+  const otherName = otherProfileUsername || 'Conversation';
 
   useEffect(() => {
     markRead.mutate(conversationId);
@@ -292,14 +309,29 @@ const ChatThread: React.FC<{
 
   return (
     <>
-      <div className="flex items-center gap-3 border-b border-gray-100 px-4 py-3">
+      <div className={`flex items-center gap-3 border-b px-4 py-3 ${isDarkMode ? 'border-white/10' : 'border-gray-100'}`}>
         <button onClick={onBack} aria-label="Back" className="p-1">
-          <ArrowLeft className="h-6 w-6 text-black" />
+          <ArrowLeft className={`h-6 w-6 ${isDarkMode ? 'text-[#F5F5F5]' : 'text-black'}`} />
         </button>
-        <Avatar src={thread?.other?.avatar_url || fallbackOther?.avatar_url} alt={otherName} size="sm" />
-        <h2 className="flex-1 truncate text-base font-bold text-black">{otherName}</h2>
+        <button
+          type="button"
+          aria-label={otherProfileUsername ? `View ${otherProfileUsername}'s profile` : 'Profile unavailable'}
+          disabled={!otherProfileUsername}
+          onClick={() => otherProfileUsername && setPublicProfileUsername(otherProfileUsername)}
+          className="shrink-0 rounded-full transition-transform active:scale-95 disabled:cursor-default"
+        >
+          <Avatar src={thread?.other?.avatar_url || fallbackOther?.avatar_url} alt="" size="sm" />
+        </button>
+        <button
+          type="button"
+          disabled={!otherProfileUsername}
+          onClick={() => otherProfileUsername && setPublicProfileUsername(otherProfileUsername)}
+          className={`flex-1 truncate text-left text-base font-bold disabled:cursor-default ${isDarkMode ? 'text-[#F5F5F5]' : 'text-black'}`}
+        >
+          {otherName}
+        </button>
         <button onClick={onClose} aria-label="Close messages" className="p-1">
-          <X className="h-6 w-6 text-black" />
+          <X className={`h-6 w-6 ${isDarkMode ? 'text-[#F5F5F5]' : 'text-black'}`} />
         </button>
       </div>
 
@@ -309,10 +341,10 @@ const ChatThread: React.FC<{
         </div>
       )}
 
-      <div className="flex-1 space-y-2 overflow-y-auto bg-gray-50 px-4 py-4">
+      <div className={`flex-1 space-y-2 overflow-y-auto px-4 py-4 ${isDarkMode ? 'bg-[#111113]' : 'bg-gray-50'}`}>
         {isLoading && <ListSkeleton rows={5} />}
         {!isLoading && messages.length === 0 && (
-          <div className="py-16 text-center text-sm text-gray-400">
+          <div className={`py-16 text-center text-sm ${isDarkMode ? 'text-gray-400' : 'text-gray-500'}`}>
             No messages yet. Say hello to {otherName}.
           </div>
         )}
@@ -324,7 +356,9 @@ const ChatThread: React.FC<{
                 className={`max-w-[78%] rounded-2xl px-3.5 py-2 text-sm leading-relaxed ${
                   mine
                     ? 'rounded-br-md bg-[#0095F6] text-white'
-                    : 'rounded-bl-md bg-white text-black shadow-sm'
+                    : isDarkMode
+                      ? 'rounded-bl-md bg-[#262629] text-[#F5F5F5] shadow-sm'
+                      : 'rounded-bl-md bg-white text-black shadow-sm'
                 }`}
               >
                 <p className="whitespace-pre-wrap break-words">{m.body}</p>
@@ -338,7 +372,7 @@ const ChatThread: React.FC<{
         <div ref={endRef} />
       </div>
 
-      <div className="flex items-end gap-2 border-t border-gray-100 px-3 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+      <div className={`flex items-end gap-2 border-t px-3 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] ${isDarkMode ? 'border-white/10' : 'border-gray-100'}`}>
         <textarea
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
@@ -350,7 +384,7 @@ const ChatThread: React.FC<{
           }}
           rows={1}
           placeholder="Message…"
-          className="max-h-28 flex-1 resize-none rounded-2xl bg-gray-100 px-4 py-2.5 text-sm text-black placeholder-gray-400 outline-none"
+          className={`max-h-28 flex-1 resize-none rounded-2xl px-4 py-2.5 text-sm placeholder-gray-400 focus-visible:ring-2 focus-visible:ring-[#0095F6] ${isDarkMode ? 'bg-white/[0.07] text-[#F5F5F5]' : 'bg-gray-100 text-black'}`}
         />
         <button
           onClick={handleSend}

@@ -32,7 +32,9 @@ interface UIStore {
   selectedCourseId: string | null;
   setSelectedCourseId: (id: string | null) => void;
   isDarkMode: boolean;
+  themeMode: 'system' | 'light' | 'dark';
   toggleDarkMode: () => void;
+  syncSystemTheme: (prefersDark: boolean) => void;
   /** Post opened from a shared link (?post=<id>) */
   sharedPostId: string | null;
   setSharedPostId: (id: string | null) => void;
@@ -57,25 +59,42 @@ interface UIStore {
   clearToast: () => void;
 }
 
-/** Theme preference survives a reload; defaults to the dark brand look. */
-function initialDarkMode(): boolean {
+type ThemeMode = 'system' | 'light' | 'dark';
+
+function systemPrefersDark(): boolean {
+  return typeof window !== 'undefined' && !!window.matchMedia?.('(prefers-color-scheme: dark)').matches;
+}
+
+/** Follow the device by default; preserve an explicitly chosen legacy theme. */
+function initialThemeMode(): ThemeMode {
   try {
-    const saved = localStorage.getItem('sanairo.darkMode');
-    if (saved === '0') return false;
-    if (saved === '1') return true;
+    const saved = localStorage.getItem('sanairo.theme');
+    if (saved === 'light' || saved === 'dark' || saved === 'system') return saved;
+
+    // v1.8.1 stored only explicit manual toggles under this key.
+    const legacy = localStorage.getItem('sanairo.darkMode');
+    if (legacy === '0' || legacy === '1') {
+      const migrated: ThemeMode = legacy === '1' ? 'dark' : 'light';
+      localStorage.setItem('sanairo.theme', migrated);
+      localStorage.removeItem('sanairo.darkMode');
+      return migrated;
+    }
   } catch {
     /* private mode / storage blocked */
   }
-  return true;
+  return 'system';
 }
 
-function rememberDarkMode(value: boolean): void {
+function rememberThemeMode(value: ThemeMode): void {
   try {
-    localStorage.setItem('sanairo.darkMode', value ? '1' : '0');
+    localStorage.setItem('sanairo.theme', value);
+    localStorage.removeItem('sanairo.darkMode');
   } catch {
     /* ignore */
   }
 }
+
+const initialTheme = initialThemeMode();
 
 export const useUIStore = create<UIStore>((set) => ({
   activeTab: 'feed',
@@ -96,13 +115,21 @@ export const useUIStore = create<UIStore>((set) => ({
   setSelectedPostId: (id) => set({ selectedPostId: id }),
   selectedCourseId: null,
   setSelectedCourseId: (id) => set({ selectedCourseId: id }),
-  isDarkMode: initialDarkMode(),
+  themeMode: initialTheme,
+  isDarkMode: initialTheme === 'system' ? systemPrefersDark() : initialTheme === 'dark',
   toggleDarkMode: () =>
     set((state) => {
-      const next = !state.isDarkMode;
-      rememberDarkMode(next);
-      return { isDarkMode: next };
+      // Cycle System → Light → Dark → System, so users can always return to OS sync.
+      const nextMode: ThemeMode =
+        state.themeMode === 'system' ? 'light' : state.themeMode === 'light' ? 'dark' : 'system';
+      rememberThemeMode(nextMode);
+      return {
+        themeMode: nextMode,
+        isDarkMode: nextMode === 'system' ? systemPrefersDark() : nextMode === 'dark',
+      };
     }),
+  syncSystemTheme: (prefersDark) =>
+    set((state) => (state.themeMode === 'system' ? { isDarkMode: prefersDark } : state)),
   sharedPostId: null,
   setSharedPostId: (id) => set({ sharedPostId: id }),
   publicProfileUsername: null,

@@ -170,7 +170,7 @@ const FeedTab: React.FC<{ onOpenComments: (id: string) => void }> = ({ onOpenCom
 
 export const App: React.FC = () => {
   const { user, isAuthenticated, initialized, isPasswordRecovery, init } = useAuthStore();
-  const { activeTab, isDarkMode, setOnboardingOpen, setActiveTab, sharedPostId, setSharedPostId, publicProfileUsername, setPublicProfileUsername, storyAuthorId, setStoryAuthorId } = useUIStore();
+  const { activeTab, isDarkMode, themeMode, setOnboardingOpen, setActiveTab, sharedPostId, setSharedPostId, publicProfileUsername, setPublicProfileUsername, storyAuthorId, setStoryAuthorId } = useUIStore();
   const { data: allStories = [] } = useStories();
   const authorStories = storyAuthorId ? allStories.filter((s) => s.author_id === storyAuthorId) : [];
   const [activeCommentPostId, setActiveCommentPostId] = useState<string | null>(null);
@@ -189,6 +189,36 @@ export const App: React.FC = () => {
     const t = setTimeout(() => setIntroElapsed(true), 2100);
     return () => clearTimeout(t);
   }, []);
+
+  // Apply the active theme before app content renders; update browser chrome too.
+  useEffect(() => {
+    document.documentElement.classList.toggle('dark', isDarkMode);
+    document.documentElement.style.colorScheme = isDarkMode ? 'dark' : 'light';
+    document.documentElement.style.backgroundColor = isDarkMode ? '#0A0A0B' : '#FAFAFA';
+    document.documentElement.style.color = isDarkMode ? '#F5F5F5' : '#111111';
+    document.body.style.backgroundColor = isDarkMode ? '#0A0A0B' : '#FAFAFA';
+    document.body.style.color = isDarkMode ? '#F5F5F5' : '#111111';
+    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', isDarkMode ? '#0A0A0B' : '#FAFAFA');
+  }, [isDarkMode]);
+
+  // In System mode, follow live OS appearance changes without reloading.
+  useEffect(() => {
+    if (themeMode !== 'system') return;
+    const media = window.matchMedia('(prefers-color-scheme: dark)');
+    const sync = (prefersDark: boolean) => useUIStore.getState().syncSystemTheme(prefersDark);
+    const onChange = (event: MediaQueryListEvent) => sync(event.matches);
+    const onLegacyChange = (event: MediaQueryListEvent) => sync(event.matches);
+    sync(media.matches);
+
+    if (typeof media.addEventListener === 'function') {
+      media.addEventListener('change', onChange);
+      return () => media.removeEventListener('change', onChange);
+    }
+
+    // Older Safari and embedded Android WebViews expose the legacy listener API.
+    media.addListener(onLegacyChange);
+    return () => media.removeListener(onLegacyChange);
+  }, [themeMode]);
 
   // Restore Supabase session on first load (before deciding auth vs app view)
   useEffect(() => {
