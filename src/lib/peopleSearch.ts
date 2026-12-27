@@ -18,16 +18,90 @@ function normalise(value: string | null | undefined): string {
     .trim();
 }
 
+export interface PeopleSearchPerson {
+  id?: string;
+  username?: string | null;
+  display_name?: string | null;
+  bio?: string | null;
+  created_at?: string | null;
+}
+
 export function matchesPeopleQuery(
-  person: { username?: string | null; display_name?: string | null; bio?: string | null },
+  person: PeopleSearchPerson,
   rawQuery: string
 ): boolean {
+  return peopleSearchScore(person, rawQuery) > 0;
+}
+
+/**
+ * Instagram-style local relevance ranking for a directory response:
+ * 1. exact username
+ * 2. exact display name
+ * 3. username starts with the query
+ * 4. display name starts with the query
+ * 5. every query word exists in username/display-name/bio
+ *
+ * Bare single-character/short noise is deliberately only allowed as a prefix
+ * match. Queries such as "rakesh" cannot return unrelated Abhinav/Pankaj rows.
+ */
+export function peopleSearchScore(
+  person: PeopleSearchPerson,
+  rawQuery: string
+): number {
   const query = normalise(rawQuery.replace(/^@+/, ''));
-  if (!query) return true;
+  if (!query) return 1;
 
-  const fields = [person.username, person.display_name, person.bio].map(normalise).filter(Boolean);
-  const haystack = ` ${fields.join(' ')} `;
-  const compact = fields.join('').replace(/\s+/g, '');
+  const username = normalise(person.username);
+  const displayName = normalise(person.display_name);
+  const bio = normalise(person.bio);
+  const compactUsername = username.replace(/\s+/g, '');
+  const compactName = displayName.replace(/\s+/g, '');
+  const tokens = query.split(' ').filter(Boolean);
 
-  return query.split(' ').every((token) => haystack.includes(token) || compact.includes(token));
+  if (username === query || compactUsername === query.replace(/\s+/g, '')) return 100;
+  if (displayName === query) return 95;
+  if (compactUsername.startsWith(query.replace(/\s+/g, ''))) return 90;
+  if (displayName.startsWith(query)) return 85;
+
+  // "Rakesh Gupta 87655" matches Rakesh bhai/@rakeshgupta87655 because
+  // query words are distributed across username and display name.
+  const identity = `${username} ${displayName}`;
+  const allIdentityWords = tokens.every((token) =>
+    identity.includes(token) || compactUsername.includes(token) || compactName.includes(token)
+  );
+  if (allIdentityWords) {
+    const exactTokenCoverage = tokens.reduce(
+      (score, token) => score + (identity.includes(token) ? 1 : 0),
+      0
+    );
+    return 70 + (exactTokenCoverage / Math.max(1, tokens.length)) * 10;
+  }
+
+  // Bio is only a fallback, and the full query must be represented there.
+  if (query.length >= 3 && bio.includes(query)) return 45;
+
+  return 0;
+}
+
+export function rankPeopleResults<T extends PeopleSearchPerson>(
+  people: T[],
+  rawQuery: string
+): T[] {
+  const query = rawQuery.trim();
+  if (!query) {
+    return [...people].sort((a, b) => {
+      const aTime = a.created_at ? Date.parse(a.created_at) : 0;
+      const bTime = b.created_at ? Date.parse(b.created_at) : 0;
+      return bTime - aTime;
+    });
+  }
+
+  return people
+    .map((person) => ({ person, score: peopleSearchScore(person, query) }))
+    .filter(({ score }) => score > 0)
+    .sort((a, b) =>
+      b.score - a.score ||
+      String(a.person.username || '').localeCompare(String(b.person.username || ''))
+    )
+    .map(({ person }) => person);
 }

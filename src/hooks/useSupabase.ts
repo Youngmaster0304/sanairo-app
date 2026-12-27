@@ -1,7 +1,7 @@
 import { useEffect } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { supabase, supabaseUrl, supabaseAnonKey } from '../lib/supabase';
-import { matchesPeopleQuery } from '../lib/peopleSearch';
+import { rankPeopleResults } from '../lib/peopleSearch';
 import { Profile, Comment, Story, Event, EventTicket, Community, CommunityPost } from '../../lib/types';
 import {
   PostWithAuthor,
@@ -49,19 +49,31 @@ export function useFeedPosts() {
       const followingIds = (follows || []).map(f => f.following_id);
       followingIds.push(user.id);
 
-      // Cold start: users with no follows yet get the global recent feed
-      // instead of an empty screen (standard onboarding behavior).
-      const hasFollows = followingIds.length > 1;
+      // Always load the global public feed. Followed authors are ranked ahead
+      // below, but following someone must never make unrelated public posts and
+      // reels disappear; Instagram-style feed discovery keeps global discovery.
       let query = supabase
         .from('posts')
         .select('*')
         .eq('visibility', 'visible');
-      if (hasFollows) {
-        query = query.in('author_id', followingIds);
+      // Discovery is unbounded in practical terms: load every visible page, not
+      // only the newest 50 rows. The UI can therefore reach posts and videos
+      // from thousands of accounts rather than silently stopping at a small cap.
+      const pageSize = 500;
+      let pageFrom = 0;
+      let allPosts: any[] = [];
+      while (true) {
+        const { data: page, error: pageError } = await query
+          .order('created_at', { ascending: false })
+          .range(pageFrom, pageFrom + pageSize - 1);
+        if (pageError) throw pageError;
+        const rows = page || [];
+        allPosts = allPosts.concat(rows);
+        if (rows.length < pageSize) break;
+        pageFrom += pageSize;
       }
-      const { data: posts, error } = await query
-        .order('created_at', { ascending: false })
-        .limit(50);
+      const posts = allPosts;
+      const error = null;
 
       if (error || !posts) return [];
 
@@ -94,6 +106,16 @@ export function useFeedPosts() {
       const myRepostIds = new Set(reposts.filter((r) => r.user_id === user.id).map((r) => r.post_id));
 
       let visiblePosts = posts.filter((p) => !hiddenIds.has(p.id) && !blockedIds.has(p.author_id) && !mutedIds.has(p.author_id));
+
+      // Ranked discovery: followed authors stay ahead of the global feed, but
+      // public posts from every account remain available to every user.
+      const followedSet = new Set(followingIds);
+      visiblePosts = [...visiblePosts].sort((a, b) => {
+        const aPriority = followedSet.has(a.author_id) ? 1 : 0;
+        const bPriority = followedSet.has(b.author_id) ? 1 : 0;
+        if (aPriority !== bPriority) return bPriority - aPriority;
+        return String(b.created_at || '').localeCompare(String(a.created_at || ''));
+      });
 
       // A repost can bring in a post from an author I do not follow.
       const missingRepostIds = [...repostByPost.keys()].filter(
@@ -193,7 +215,7 @@ export function useReelsPosts() {
           .eq('visibility', 'visible')
           .eq('media_type', 'video')
           .order('created_at', { ascending: false })
-          .limit(60),
+          .range(0, 4999),
         user ? supabase.from('post_hidden').select('post_id').eq('user_id', user.id) : empty,
         user ? supabase.from('post_saves').select('post_id').eq('user_id', user.id) : empty,
         user ? supabase.from('user_blocks').select('blocked_id').eq('blocker_id', user.id) : empty,
@@ -251,6 +273,8 @@ export function useReelsPosts() {
       const tier = (p: PostWithAuthor) =>
         p.author_id === myId ? 0 : followedIds.has(p.author_id) ? 1 : 2;
       // Stable sort keeps created_at order (already newest first) inside a tier.
+      // Public reels from every account stay present; only discovery priority
+      // changes, so a new public account is not hidden from 1,000+ viewers.
       return enriched.sort((a, b) => tier(a) - tier(b));
     },
     staleTime: 30_000,
@@ -2318,18 +2342,29 @@ export function useProfileSearch(search: string) {
     queryKey: ['profile-search', userId],
     enabled: !!userId,
     queryFn: async (): Promise<PeopleSearchResult[]> => {
-      const [{ data: profiles, error }, { data: follows }, { data: requests }] = await Promise.all([
-        supabase
+      const pageSize = 500;
+      let pageFrom = 0;
+      let allProfiles: Profile[] = [];
+      while (true) {
+        const { data: page, error: pageError } = await supabase
           .from('profiles')
           .select('*')
           .eq('is_internal', false)
           .neq('id', userId!)
           .order('username', { ascending: true })
-          .limit(1000),
+          .range(pageFrom, pageFrom + pageSize - 1);
+        if (pageError) throw pageError;
+        const rows = (page || []) as Profile[];
+        allProfiles = allProfiles.concat(rows);
+        if (rows.length < pageSize) break;
+        pageFrom += pageSize;
+      }
+
+      const [{ data: follows }, { data: requests }] = await Promise.all([
         supabase.from('follows').select('following_id').eq('follower_id', userId!),
         supabase.from('follow_requests').select('target_id').eq('requester_id', userId!),
       ]);
-      if (error) throw error;
+      const profiles = allProfiles;
       const following = new Set((follows || []).map((f) => f.following_id as string));
       const requested = new Set((requests || []).map((r) => r.target_id as string));
       return ((profiles || []) as Profile[]).map((profile) => ({
@@ -2338,7 +2373,11 @@ export function useProfileSearch(search: string) {
         isRequested: requested.has(profile.id),
       }));
     },
-    select: (rows) => rows.filter((row) => matchesPeopleQuery(row.profile, queryText)),
+    select: (rows) => {
+      const ranked = rankPeopleResults(rows.map((row) => row.profile), queryText);
+      const byId = new Map(rows.map((row) => [row.profile.id, row]));
+      return ranked.map((profile) => byId.get(profile.id)!).filter(Boolean);
+    },
     staleTime: 15_000,
   });
 }

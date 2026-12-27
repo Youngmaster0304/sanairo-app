@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '../lib/supabase';
 import { useAuthStore } from '../stores/useAuthStore';
 import { Message, Profile } from '../../lib/types';
-import { matchesPeopleQuery } from '../lib/peopleSearch';
+import { rankPeopleResults } from '../lib/peopleSearch';
 
 export interface ConversationSummary {
   id: string;
@@ -220,17 +220,26 @@ export function usePeopleDirectory(search: string) {
     queryKey: ['dm-directory', userId],
     enabled: !!userId,
     queryFn: async (): Promise<Profile[]> => {
-      const { data, error } = await supabase
-        .from('profiles')
-        .select('*')
-        .neq('id', userId!)
-        .eq('is_internal', false)
-        .order('username', { ascending: true })
-        .limit(1000);
-      if (error) throw error;
-      return (data || []) as Profile[];
+      const pageSize = 500;
+      let pageFrom = 0;
+      let allProfiles: Profile[] = [];
+      while (true) {
+        const { data, error } = await supabase
+          .from('profiles')
+          .select('*')
+          .neq('id', userId!)
+          .eq('is_internal', false)
+          .order('username', { ascending: true })
+          .range(pageFrom, pageFrom + pageSize - 1);
+        if (error) throw error;
+        const rows = (data || []) as Profile[];
+        allProfiles = allProfiles.concat(rows);
+        if (rows.length < pageSize) break;
+        pageFrom += pageSize;
+      }
+      return allProfiles;
     },
-    select: (rows) => rows.filter((profile) => matchesPeopleQuery(profile, q)),
+    select: (rows) => rankPeopleResults(rows, q),
     staleTime: 15_000,
   });
 }
