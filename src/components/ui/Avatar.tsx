@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 
 interface AvatarProps {
   src?: string | null;
@@ -27,7 +27,11 @@ export const Avatar: React.FC<AvatarProps> = ({
     xl: 'w-20 h-20 text-lg',
   };
 
-  const initial = (alt && alt !== 'Avatar' ? alt : 'S').slice(0, 1).toUpperCase();
+  // A photo URL can fail in the Android WebView (for example Google-hosted
+  // avatars): fall back to the initial instead of an empty grey circle.
+  const [failedSrc, setFailedSrc] = useState<string | null>(null);
+  const showImage = !!src && failedSrc !== src;
+  const initial = ((alt && alt !== 'Avatar' && alt !== 'User' ? alt : '') || src || 'S').slice(0, 1).toUpperCase();
 
   return (
     <div
@@ -45,17 +49,16 @@ export const Avatar: React.FC<AvatarProps> = ({
       <div
         className={`${sizes[size]} relative flex items-center justify-center overflow-hidden rounded-full border border-black/[0.08] bg-[#DBDBDB] font-semibold text-[#555555]`}
       >
-        {src ? (
+        {showImage ? (
           <img
-            src={src}
+            src={src || undefined}
             alt={alt}
+            referrerPolicy="no-referrer"
             className="h-full w-full object-cover"
-            onError={(e) => {
-              (e.target as HTMLImageElement).style.display = 'none';
-            }}
+            onError={() => setFailedSrc(src || null)}
           />
         ) : (
-          <span>{initial}</span>
+          <span aria-hidden="true">{initial}</span>
         )}
       </div>
       {hasStreakRing && streakDays ? (

@@ -169,7 +169,7 @@ const ConversationList: React.FC<{ search: string; onOpen: (id: string) => void;
               onClick={() => c.other?.username && setPublicProfileUsername(c.other.username)}
               className="shrink-0 rounded-full transition-transform active:scale-95 disabled:cursor-default"
             >
-              <Avatar src={c.other?.avatar_url} alt="" size="md" />
+              <Avatar src={c.other?.avatar_url} alt={name} size="md" />
             </button>
             <button
               type="button"
@@ -320,7 +320,7 @@ const ChatThread: React.FC<{
           onClick={() => otherProfileUsername && setPublicProfileUsername(otherProfileUsername)}
           className="shrink-0 rounded-full transition-transform active:scale-95 disabled:cursor-default"
         >
-          <Avatar src={thread?.other?.avatar_url || fallbackOther?.avatar_url} alt="" size="sm" />
+          <Avatar src={thread?.other?.avatar_url || fallbackOther?.avatar_url} alt={otherName} size="sm" />
         </button>
         <button
           type="button"

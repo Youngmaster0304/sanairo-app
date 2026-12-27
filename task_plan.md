@@ -383,3 +383,9 @@ User asks (Dec 24): "why am i unable to see rakesh or other people reels and if 
 ## v1.8.2 release record
 - `main`: `c1d4f37`; `gh-pages`: `6624515` ("Deploy Sanairo v1.8.2"); GitHub Pages latest build `built` for `6624515`; live web bundle `assets/index-DZ2eqBx4.js` served from https://youngmaster0304.github.io/sanairo/ (HTTP 200, pre-paint theme script present).
 - Release `v1.8.2`: https://github.com/Youngmaster0304/sanairo/releases/tag/v1.8.2 with `Sanairo-Production.apk` (versionCode 36, versionName 1.8.2, 9,633,171 bytes, SHA-256 `C324C36F30A30827C8C5205CA5DABC8E0F6D5A1F70211CE68F945AF13E017148`, GitHub asset digest matches).
+
+## Phase 31 — Reel avatar blue ring + blank DM avatars (v1.8.3)
+- Cause 1: `ReelsView` wrapped every author avatar in `.story-ring` (solid `#0095F6` blue), which looked like a blue outline on reels.
+- Cause 2: `Avatar` hid a failed `<img>` via `style.display='none'` and only rendered initials when `src` was empty; DM calls passed `alt=""`, so any photo that failed to load (e.g. Rakesh's Google-hosted avatar in the Android WebView) left an empty grey circle with no initial. Google-hosted images also benefit from `referrerPolicy="no-referrer"`.
+- Fix: `Avatar.tsx` tracks the failed URL and falls back to the initial (initial derived from alt, then src, then 'S'); images use `referrerPolicy="no-referrer"`; `MessagesModal` passes the person's name as `alt` for list and thread header; `ReelsView` drops `story-ring` for a subtle white/25 ring.
+- Verification: `npm run lint` + `npm run build` pass; 21st check 0 errors / 1 warning; headless Chrome (390×844, demo account): reel avatar wrapper has no `story-ring` and transparent background; DM list avatars all load (`img=true`), an account with no photo shows initial `R`; DM thread header avatar loads with `referrer="no-referrer"`; forcing a broken image URL swaps the image for its initial within 1.5 s; zero JS exceptions / failed requests.
