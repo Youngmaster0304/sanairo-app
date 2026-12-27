@@ -1,7 +1,7 @@
 import React from 'react';
 import { ShieldOff } from 'lucide-react';
 import { useAuthStore } from '../../stores/useAuthStore';
-import logoUrl from '../../assets/logo.png';
+import logoUrl from '../../assets/sanairo_updated_logo.jpeg';
 
 /** Full-screen block for accounts banned after three content violations. */
 export const SuspendedScreen: React.FC = () => {

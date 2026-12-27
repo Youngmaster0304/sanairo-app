@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Capacitor } from '@capacitor/core';
 import { X } from 'lucide-react';
-import logoUrl from './assets/logo.png';
+import logoUrl from './assets/sanairo_updated_logo.jpeg';
 import { Header } from './components/ui/Header';
 import { NavigationTabBar } from './components/ui/NavigationTabBar';
 import { DesktopSidebar } from './components/ui/DesktopSidebar';

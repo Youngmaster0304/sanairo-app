@@ -3,7 +3,7 @@ import { Heart, MessageCircle } from 'lucide-react';
 import { useNotifications } from '../../hooks/useSupabase';
 import { useUnreadMessageCount } from '../../hooks/useMessages';
 import { useUIStore } from '../../stores/useUIStore';
-import logoUrl from '../../assets/logo.png';
+import logoUrl from '../../assets/sanairo_updated_logo.jpeg';
 
 export const Header: React.FC = () => {
   const { setNotificationsOpen, setMessagesOpen, isDarkMode, activeTab } = useUIStore();

@@ -14,7 +14,7 @@ import {
 import { useUIStore } from '../../stores/useUIStore';
 import { useAuthStore } from '../../stores/useAuthStore';
 import { TabType } from '../../types';
-import logoUrl from '../../assets/logo.png';
+import logoUrl from '../../assets/sanairo_updated_logo.jpeg';
 
 /**
  * Wide-screen navigation, Instagram-style: a narrow icon rail that reveals its

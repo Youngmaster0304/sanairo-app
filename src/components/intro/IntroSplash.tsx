@@ -1,5 +1,5 @@
 import React from 'react';
-import logoUrl from '../../assets/logo.png';
+import logoUrl from '../../assets/sanairo_updated_logo.jpeg';
 
 /**
  * First-frame brand intro: the dolphin mark glides in with expanding ripples

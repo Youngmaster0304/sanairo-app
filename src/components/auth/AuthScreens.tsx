@@ -15,7 +15,7 @@ import {
   ArrowLeft,
   CheckCircle2,
 } from 'lucide-react';
-import logoUrl from '../../assets/logo.png';
+import logoUrl from '../../assets/sanairo_updated_logo.jpeg';
 import {
   normalizeUsername,
   suggestUsername,
