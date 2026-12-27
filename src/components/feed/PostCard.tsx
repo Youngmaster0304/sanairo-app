@@ -24,7 +24,7 @@ let feedSoundOn = false;
 const PostCardComponent: React.FC<PostCardProps> = ({ post, onOpenComments }) => {
   const toggleLike = useToggleLike();
   const toggleSave = useToggleSave();
-  const { isDarkMode, showToast, sharedPostId, setPublicProfileUsername, setActiveTab, setReelFocusPostId, setStoryAuthorId } = useUIStore();
+  const { isDarkMode, showToast, sharedPostId, setPublicProfileUsername, setActiveTab, setReelFocusPostId, setStoryAuthorId, setViewerPost } = useUIStore();
   const { data: allStories = [] } = useStories();
   const authorHasStory = allStories.some((s) => s.author_id === post.author_id);
   const isHighlighted = sharedPostId === post.id;
@@ -88,7 +88,11 @@ const PostCardComponent: React.FC<PostCardProps> = ({ post, onOpenComments }) =>
       return;
     }
     lastTapRef.current = now;
-    handleVideoTap();
+    if (isVideo) {
+      handleVideoTap();
+    } else {
+      setViewerPost(post);
+    }
   };
 
   const applyMuted = (next: boolean) => {
@@ -253,6 +257,11 @@ const PostCardComponent: React.FC<PostCardProps> = ({ post, onOpenComments }) =>
           ref={mediaWrapRef}
           onPointerDown={handleMediaPointerDown}
           onPointerUp={handleMediaPointerUp}
+          onClick={(e) => {
+            if (isVideo) return;
+            if ((e.target as HTMLElement).closest('button')) return;
+            setViewerPost(post);
+          }}
           className="relative left-1/2 aspect-[4/5] w-screen max-w-[100vw] -translate-x-1/2 cursor-pointer touch-pan-y select-none overflow-hidden bg-black lg:left-auto lg:w-full lg:translate-x-0"
           style={!isCarousel && imgAspect ? { aspectRatio: String(imgAspect) } : undefined}
         >
