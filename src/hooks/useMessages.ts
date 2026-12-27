@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '../lib/supabase';
 import { useAuthStore } from '../stores/useAuthStore';
 import { Message, Profile } from '../../lib/types';
+import { matchesPeopleQuery } from '../lib/peopleSearch';
 
 export interface ConversationSummary {
   id: string;
@@ -92,6 +93,8 @@ export function useConversations() {
         })
         .sort((a, b) => (a.lastAt < b.lastAt ? 1 : -1));
     },
+    staleTime: 10_000,
+    refetchInterval: 15_000,
   });
 }
 
@@ -213,20 +216,21 @@ export function usePeopleDirectory(search: string) {
   const q = search.trim();
 
   return useQuery({
-    queryKey: ['dm-directory', userId, q],
+    // Cached directory, filtered on the client (same matching as Explore).
+    queryKey: ['dm-directory', userId],
     enabled: !!userId,
     queryFn: async (): Promise<Profile[]> => {
-      let query = supabase
+      const { data, error } = await supabase
         .from('profiles')
         .select('*')
         .neq('id', userId!)
         .eq('is_internal', false)
         .order('username', { ascending: true })
-        .limit(50);
-      if (q) query = query.or(`username.ilike.%${q}%,display_name.ilike.%${q}%`);
-      const { data, error } = await query;
+        .limit(1000);
       if (error) throw error;
       return (data || []) as Profile[];
     },
+    select: (rows) => rows.filter((profile) => matchesPeopleQuery(profile, q)),
+    staleTime: 15_000,
   });
 }

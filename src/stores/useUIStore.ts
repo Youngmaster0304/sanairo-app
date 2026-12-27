@@ -57,6 +57,9 @@ interface UIStore {
   toast: string | null;
   showToast: (message: string) => void;
   clearToast: () => void;
+  /** Live upload banner at the top of the screen: "Uploading video — 45%" */
+  uploadNotice: { label: string; percent: number } | null;
+  setUploadNotice: (notice: { label: string; percent: number } | null) => void;
 }
 
 type ThemeMode = 'system' | 'light' | 'dark';
@@ -156,4 +159,6 @@ export const useUIStore = create<UIStore>((set) => ({
     }, 2600);
   },
   clearToast: () => set({ toast: null }),
+  uploadNotice: null,
+  setUploadNotice: (notice) => set({ uploadNotice: notice }),
 }));

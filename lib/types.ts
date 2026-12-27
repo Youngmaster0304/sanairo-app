@@ -6,7 +6,7 @@
 
 export type UserRole = "user" | "moderator" | "admin";
 export type MediaType = "image" | "video" | "text";
-export type PostVisibility = "visible" | "flagged" | "removed";
+export type PostVisibility = "visible" | "flagged" | "removed" | "pending_review";
 export type SessionType = "pomodoro" | "deep_work" | "app_limit";
 export type HabitTrigger = "scroll_time_exceeded" | "late_night_usage" | "break_reminder";
 export type HabitAction = "nudged" | "dismissed" | "session_ended";

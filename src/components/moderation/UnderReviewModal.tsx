@@ -24,13 +24,14 @@ export const UnderReviewModal: React.FC = () => {
         </div>
 
         <p className={`text-sm leading-relaxed ${isDarkMode ? 'text-[#BDBDBD]' : 'text-slate-600'}`}>
-          {reviewNotice ||
-            'Your post is queued for a safety check.'}{' '}
-          It is hidden from everyone until it has been reviewed — usually within a
-          few hours.
+          {reviewNotice || 'Your post is queued for a safety check.'}{' '}
+          Nothing was deleted: the automatic safety reviewer did not finish, so
+          the post is hidden from other people until a person reviews it.
         </p>
         <p className={`mt-3 text-xs ${isDarkMode ? 'text-white/40' : 'text-slate-500'}`}>
-          No warning was added to your account. You can keep using Sanairo normally.
+          You can see it marked “Under review” on your profile. No warning was
+          added to your account, and we retry the automatic check when you reopen
+          the app.
         </p>
 
         <div className="mt-5">

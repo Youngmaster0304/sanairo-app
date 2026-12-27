@@ -30,13 +30,20 @@ const CLEAN: ModerationResult = {
  * unreachable the content stays up and a human review row is created, so a
  * classifier outage cannot block publishing.
  */
-export async function moderatePost(postId: string, frameUrls?: string[]): Promise<ModerationResult> {
+export async function moderatePost(
+  postId: string,
+  frameUrls?: string[],
+  options?: { recheck?: boolean }
+): Promise<ModerationResult> {
   try {
     const { data, error } = await supabase.functions.invoke('moderate-post', {
       body: {
         content_type: 'post',
         content_id: postId,
         frame_urls: frameUrls ?? [],
+        // A re-check never hides a post that is already visible if providers
+        // are briefly unavailable; only a real flag takes it down.
+        recheck: options?.recheck === true,
       },
     });
     if (error) {

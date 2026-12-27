@@ -9,12 +9,14 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 //   3. Flagged content is hidden immediately, queued for review, and the author
 //      receives a warning. Three warnings ban the account.
 //
-// Fail-open: if the classifier is unreachable, content stays published and the
-// attempt is logged for review rather than blocking every upload.
+// Fail-closed for media: if no classifier answers, the post is held as
+// `pending_review` (hidden from feeds, never deleted) until a re-check or a
+// human reviewer releases it. The author sees it marked "Under review", and
+// the app automatically re-runs the check later.
 //
-// Providers (in order): OpenRouter free vision models, then Gemini. Both are
-// configurable through function secrets so the model list can be changed
-// without a code deploy.
+// Providers (queried in parallel, any flag wins): NVIDIA vision models,
+// OpenRouter free vision models, Gemini. All are configurable through function
+// secrets so the model list can be changed without a code deploy.
 
 const supabase = createClient(
   Deno.env.get("SUPABASE_URL")!,
@@ -22,8 +24,11 @@ const supabase = createClient(
 );
 
 const OPENROUTER_KEY = Deno.env.get("OPENROUTER_API_KEY");
+// particle-1:free is the fastest free vision model on OpenRouter (about 3 s per
+// frame set); openrouter/free is the router fallback. At least one configured
+// vision provider must answer or media is held for review (fail-closed).
 const OPENROUTER_MODELS = (
-  Deno.env.get("OPENROUTER_MODERATION_MODELS") || "openrouter/free,stealth/tinsel-alpha"
+  Deno.env.get("OPENROUTER_MODERATION_MODELS") || "particle-ai/particle-1:free,openrouter/free"
 ).split(",").map((m) => m.trim()).filter(Boolean);
 
 const NVIDIA_KEY = Deno.env.get("NVIDIA_API_KEY");
@@ -153,32 +158,42 @@ async function classifyOpenAICompatible(
 
   let lastError = `no ${opts.label} model available`;
   for (const model of opts.models) {
-    try {
-      const res = await fetch(opts.url, {
-        method: "POST",
-        headers: {
-          Authorization: `Bearer ${opts.key}`,
-          "Content-Type": "application/json",
-          ...(opts.headers || {}),
-        },
-        body: JSON.stringify({ model, messages: [{ role: "user", content }], max_tokens: 700, temperature: 0 }),
-        signal: AbortSignal.timeout(25000),
-      });
-      if (!res.ok) {
-        lastError = `${opts.label} ${model} ${res.status}: ${(await res.text()).slice(0, 160)}`;
-        continue;
+    // Free model pools answer 429/503 in bursts of a second or two; one quick
+    // retry on the same model usually succeeds before moving to the next one.
+    for (let attempt = 1; attempt <= 2; attempt++) {
+      let retryable = false;
+      try {
+        const res = await fetch(opts.url, {
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${opts.key}`,
+            "Content-Type": "application/json",
+            ...(opts.headers || {}),
+          },
+          body: JSON.stringify({ model, messages: [{ role: "user", content }], max_tokens: 700, temperature: 0 }),
+          signal: AbortSignal.timeout(15000),
+        });
+        if (!res.ok) {
+          lastError = `${opts.label} ${model} ${res.status}: ${(await res.text()).slice(0, 160)}`;
+          retryable = res.status === 429 || res.status >= 500;
+        } else {
+          const payload = await res.json();
+          const message = payload?.choices?.[0]?.message;
+          // Reasoning models put the answer in reasoning_content when content is null.
+          const raw = message?.content || message?.reasoning_content;
+          if (!raw) {
+            lastError = `${opts.label} ${model}: empty reply`;
+            retryable = true;
+          } else {
+            return parseVerdict(typeof raw === "string" ? raw : JSON.stringify(raw));
+          }
+        }
+      } catch (e) {
+        lastError = `${opts.label} ${model}: ${e instanceof Error ? e.message : String(e)}`;
+        retryable = true;
       }
-      const payload = await res.json();
-      const message = payload?.choices?.[0]?.message;
-      // Reasoning models put the answer in reasoning_content when content is null.
-      const raw = message?.content || message?.reasoning_content;
-      if (!raw) {
-        lastError = `${opts.label} ${model}: empty reply`;
-        continue;
-      }
-      return parseVerdict(typeof raw === "string" ? raw : JSON.stringify(raw));
-    } catch (e) {
-      lastError = `${opts.label} ${model}: ${e instanceof Error ? e.message : String(e)}`;
+      if (!retryable || attempt === 2) break;
+      await new Promise((resolve) => setTimeout(resolve, 900));
     }
   }
   throw new Error(lastError);
@@ -220,7 +235,9 @@ async function classifyWithGemini(parts: Part[]): Promise<Classification> {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify(body),
-          signal: AbortSignal.timeout(20000),
+          // Gemini can take 25-30 s from some regions; the parallel race means
+          // this only sets the ceiling when it is the last provider left.
+          signal: AbortSignal.timeout(40000),
         },
       );
       if (!res.ok) {
@@ -237,24 +254,58 @@ async function classifyWithGemini(parts: Part[]): Promise<Classification> {
   throw new Error(lastError);
 }
 
+/**
+ * Ask every configured provider at once instead of waiting for each one in
+ * turn. Previously a slow or rate-limited provider could burn 25 s per model
+ * and push the whole request past 90 s, holding a clean post for review.
+ *
+ * A flagged verdict wins immediately. A clean verdict waits up to 4 s for a
+ * second opinion to flag before it is accepted, so racing does not make the
+ * check weaker than one model. Fails only when every provider fails.
+ */
 async function classify(parts: Part[]): Promise<Classification> {
-  const errors: string[] = [];
-  try {
-    return await classifyWithNvidia(parts);
-  } catch (e) {
-    errors.push(e instanceof Error ? e.message : String(e));
-  }
-  try {
-    return await classifyWithOpenRouter(parts);
-  } catch (e) {
-    errors.push(e instanceof Error ? e.message : String(e));
-  }
-  try {
-    return await classifyWithGemini(parts);
-  } catch (e) {
-    errors.push(e instanceof Error ? e.message : String(e));
-  }
-  throw new Error(errors.join(" | "));
+  const runners = [classifyWithNvidia, classifyWithOpenRouter, classifyWithGemini];
+  return await new Promise<Classification>((resolve, reject) => {
+    const errors: string[] = [];
+    let settled = 0;
+    let done = false;
+    let clean: Classification | null = null;
+    let flag: Classification | null = null;
+    let graceTimer: ReturnType<typeof setTimeout> | undefined;
+
+    const finish = () => {
+      if (done) return;
+      done = true;
+      if (graceTimer !== undefined) clearTimeout(graceTimer);
+      if (flag) resolve(flag);
+      else if (clean) resolve(clean);
+      else reject(new Error(errors.join(" | ")));
+    };
+
+    for (const run of runners) {
+      run(parts).then(
+        (result) => {
+          settled += 1;
+          if (result.violation) {
+            flag = result;
+            finish();
+            return;
+          }
+          if (!clean) clean = result;
+          if (settled === runners.length) {
+            finish();
+            return;
+          }
+          if (graceTimer === undefined) graceTimer = setTimeout(finish, 4000);
+        },
+        (e) => {
+          settled += 1;
+          errors.push(e instanceof Error ? e.message : String(e));
+          if (settled === runners.length) finish();
+        },
+      );
+    }
+  });
 }
 
 serve(async (req: Request): Promise<Response> => {
@@ -266,11 +317,26 @@ serve(async (req: Request): Promise<Response> => {
     const token = (req.headers.get("Authorization") || "").replace(/^Bearer\s+/i, "").trim();
     if (!token) return errorResponse("Authentication required", 401);
 
-    const { data: auth, error: authError } = await supabase.auth.getUser(token);
-    if (authError || !auth?.user) return errorResponse("Authentication required", 401);
-    const callerId = auth.user.id;
+    // A service_role JWT (never present in the app) may re-review any post, so
+    // operators can release posts held during a classifier outage. Regular
+    // users are always limited to their own posts below.
+    let isServiceRole = false;
+    try {
+      const part = token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/");
+      isServiceRole = JSON.parse(atob(part)).role === "service_role";
+    } catch {
+      isServiceRole = false;
+    }
 
-    const { content_type, content_id, frame_urls } = await req.json();
+    let callerId = "";
+    if (!isServiceRole) {
+      const { data: auth, error: authError } = await supabase.auth.getUser(token);
+      if (authError || !auth?.user) return errorResponse("Authentication required", 401);
+      callerId = auth.user.id;
+    }
+
+    const { content_type, content_id, frame_urls, recheck } = await req.json();
+    const isRecheck = recheck === true;
     if (content_type !== "post" || !content_id) {
       return errorResponse("content_type 'post' and content_id are required");
     }
@@ -282,7 +348,32 @@ serve(async (req: Request): Promise<Response> => {
       .maybeSingle();
 
     if (postError || !post) return errorResponse("Post not found", 404);
-    if (post.author_id !== callerId) return errorResponse("You can only review your own posts", 403);
+    if (!isServiceRole && post.author_id !== callerId) {
+      return errorResponse("You can only review your own posts", 403);
+    }
+    callerId = post.author_id;
+
+    // Hold a post for human review at most once; retries must not pile up rows.
+    // A re-check of an already visible post never hides it: a flaky provider
+    // during re-review must not take a live post down.
+    async function holdForReview(reason: string) {
+      if (isRecheck && post!.visibility === "visible") return;
+      await supabase.from("posts").update({ visibility: "pending_review" }).eq("id", post!.id);
+      const { data: existing } = await supabase
+        .from("moderation_queue")
+        .select("id")
+        .eq("content_id", post!.id)
+        .eq("status", "pending")
+        .limit(1);
+      if (!existing || existing.length === 0) {
+        await supabase.from("moderation_queue").insert({
+          content_type,
+          content_id: post!.id,
+          reason,
+          status: "pending",
+        });
+      }
+    }
 
     // Already removed: nothing more to do. A post held as `pending_review` is
     // re-reviewed so a transient classifier outage cannot strand it forever.
@@ -339,13 +430,7 @@ serve(async (req: Request): Promise<Response> => {
 
       // Only when no frame could be read at all is the video held for a human.
       if (!hasImage) {
-        await supabase.from("posts").update({ visibility: "pending_review" }).eq("id", post.id);
-        await supabase.from("moderation_queue").insert({
-          content_type,
-          content_id: post.id,
-          reason: "video_needs_review",
-          status: "pending",
-        });
+        await holdForReview("video_needs_review");
         return jsonResponse({
           flagged: false,
           pending: true,
@@ -376,13 +461,7 @@ serve(async (req: Request): Promise<Response> => {
         // Fail closed for media: the post is hidden from every feed until a
         // human reviews it. A classifier outage must never publish unchecked
         // photo/video content.
-        await supabase.from("posts").update({ visibility: "pending_review" }).eq("id", post.id);
-        await supabase.from("moderation_queue").insert({
-          content_type,
-          content_id: post.id,
-          reason: "classifier_unavailable",
-          status: "pending",
-        });
+        await holdForReview("classifier_unavailable");
         return jsonResponse({
           flagged: false,
           pending: true,

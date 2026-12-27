@@ -54,6 +54,45 @@ interface CloudinaryTicket {
   fields: Record<string, string>;
 }
 
+/** Optional byte-progress callback: 0..100 of the current file upload */
+export type UploadProgressHandler = (percent: number) => void;
+
+/**
+ * Send a request with XMLHttpRequest so upload progress is observable. Fetch
+ * has no upload progress event, so the composer could not show a percentage.
+ * Percent is capped at 99 until the server confirms the upload succeeded.
+ */
+function xhrSend(
+  method: string,
+  url: string,
+  options: {
+    headers?: Record<string, string>;
+    body: FormData | Blob;
+    onProgress?: UploadProgressHandler;
+  }
+): Promise<{ status: number; responseText: string }> {
+  return new Promise((resolve, reject) => {
+    try {
+      const xhr = new XMLHttpRequest();
+      xhr.open(method, url, true);
+      for (const [key, value] of Object.entries(options.headers || {})) {
+        xhr.setRequestHeader(key, value);
+      }
+      xhr.upload.onprogress = (event) => {
+        if (!options.onProgress || !event.lengthComputable || event.total <= 0) return;
+        options.onProgress(Math.max(0, Math.min(99, Math.round((event.loaded / event.total) * 100))));
+      };
+      xhr.onload = () => resolve({ status: xhr.status, responseText: xhr.responseText || '' });
+      xhr.onerror = () => reject(new Error('Network request failed'));
+      xhr.ontimeout = () => reject(new Error('Upload timed out'));
+      xhr.onabort = () => reject(new Error('Upload cancelled'));
+      xhr.send(options.body);
+    } catch (err) {
+      reject(err);
+    }
+  });
+}
+
 /** Lowercase extension from a File/Blob name, jpg fallback */
 function extOf(name: string | undefined, fallback = 'jpg'): string {
   const ext = (name || '').split('.').pop()?.toLowerCase();
@@ -65,7 +104,11 @@ function extOf(name: string | undefined, fallback = 'jpg'): string {
  * Edge Function. Returns the public URL, or null when R2 is unconfigured,
  * unreachable, or the transfer fails — callers fall back to Supabase Storage.
  */
-async function uploadViaR2(file: File, purpose: UploadPurpose): Promise<string | null> {
+async function uploadViaR2(
+  file: File,
+  purpose: UploadPurpose,
+  onProgress?: UploadProgressHandler
+): Promise<string | null> {
   try {
     const { data: { session } } = await supabase.auth.getSession();
     if (!session) return null;
@@ -87,16 +130,17 @@ async function uploadViaR2(file: File, purpose: UploadPurpose): Promise<string |
     const ticket = (await res.json()) as R2Ticket;
     if (!ticket.configured || !ticket.upload_url || !ticket.public_url) return null;
 
-    // 2. Upload directly to R2 (bypasses the app servers entirely)
-    const put = await fetch(ticket.upload_url, {
-      method: 'PUT',
+    // 2. Upload directly to R2 with byte progress (bypasses the app servers)
+    const put = await xhrSend('PUT', ticket.upload_url, {
       headers: { 'content-type': ticket.content_type || contentType },
       body: file,
+      onProgress,
     });
-    if (!put.ok) {
+    if (put.status < 200 || put.status >= 300) {
       console.warn(`[storage] R2 PUT failed (${put.status}) — falling back to Supabase Storage`);
       return null;
     }
+    onProgress?.(100);
     return ticket.public_url;
   } catch (err) {
     console.warn('[storage] R2 upload failed — falling back to Supabase Storage:', err);
@@ -110,7 +154,11 @@ async function uploadViaR2(file: File, purpose: UploadPurpose): Promise<string |
  * unconfigured, unreachable, or the transfer fails — callers then fall back
  * to Supabase Storage.
  */
-async function uploadViaCloudinary(file: File, purpose: UploadPurpose): Promise<string | null> {
+async function uploadViaCloudinary(
+  file: File,
+  purpose: UploadPurpose,
+  onProgress?: UploadProgressHandler
+): Promise<string | null> {
   try {
     const { data: { session } } = await supabase.auth.getSession();
     if (!session) return null;
@@ -132,7 +180,8 @@ async function uploadViaCloudinary(file: File, purpose: UploadPurpose): Promise<
     const ticket = (await res.json()) as CloudinaryTicket;
     if (!ticket.configured || !ticket.upload_url || !ticket.signature) return null;
 
-    // 2. POST the file + signed fields straight to Cloudinary (multipart)
+    // 2. POST the file + signed fields straight to Cloudinary (multipart, XHR so
+    // the composer can show live upload percentage).
     const form = new FormData();
     form.append('file', file);
     form.append('api_key', ticket.api_key);
@@ -140,15 +189,17 @@ async function uploadViaCloudinary(file: File, purpose: UploadPurpose): Promise<
     form.append('signature', ticket.signature);
     for (const [key, value] of Object.entries(ticket.fields)) form.append(key, value);
 
-    const put = await fetch(ticket.upload_url, { method: 'POST', body: form });
-    if (!put.ok) {
+    const put = await xhrSend('POST', ticket.upload_url, { body: form, onProgress });
+    if (put.status < 200 || put.status >= 300) {
       console.warn(`[storage] Cloudinary upload failed (${put.status}) — falling back to Supabase Storage`);
       return null;
     }
 
     // Cloudinary returns `secure_url` — the canonical public CDN URL.
-    const result = (await put.json()) as { secure_url?: string };
-    return result.secure_url || null;
+    const result = JSON.parse(put.responseText || '{}') as { secure_url?: string };
+    if (!result.secure_url) return null;
+    onProgress?.(100);
+    return result.secure_url;
   } catch (err) {
     console.warn('[storage] Cloudinary upload failed — falling back to Supabase Storage:', err);
     return null;
@@ -161,7 +212,11 @@ async function uploadViaCloudinary(file: File, purpose: UploadPurpose): Promise<
  * unreachable, or errors. Returns null when unconfigured/failing so callers
  * fall back to Supabase Storage.
  */
-async function uploadViaCloudinaryUnsigned(file: File, purpose: UploadPurpose): Promise<string | null> {
+async function uploadViaCloudinaryUnsigned(
+  file: File,
+  purpose: UploadPurpose,
+  onProgress?: UploadProgressHandler
+): Promise<string | null> {
   try {
     if (!CLOUDINARY_CLOUD_NAME) return null;
 
@@ -190,13 +245,21 @@ async function uploadViaCloudinaryUnsigned(file: File, purpose: UploadPurpose): 
       if (resourceType === 'video' && extra.format) form.append('format', extra.format);
       if (extra.transformation) form.append('transformation', extra.transformation);
 
-      const res = await fetch(`https://api.cloudinary.com/v1_1/${CLOUDINARY_CLOUD_NAME}/${resourceType}/upload`, {
-        method: 'POST',
-        body: form,
-      });
-      if (res.ok) {
-        const result = (await res.json()) as { secure_url?: string };
-        if (result.secure_url) return result.secure_url;
+      const res = await xhrSend(
+        'POST',
+        `https://api.cloudinary.com/v1_1/${CLOUDINARY_CLOUD_NAME}/${resourceType}/upload`,
+        { body: form, onProgress }
+      );
+      if (res.status >= 200 && res.status < 300) {
+        try {
+          const result = JSON.parse(res.responseText || '{}') as { secure_url?: string };
+          if (result.secure_url) {
+            onProgress?.(100);
+            return result.secure_url;
+          }
+        } catch {
+          /* malformed response — try the plain retry / fallback */
+        }
       } else {
         console.warn(`[storage] Cloudinary unsigned upload failed (${res.status}) — retrying/falling back`);
         if (Object.keys(extra).length === 0) return null;
@@ -244,7 +307,11 @@ async function normalizeImageOrientation(file: File): Promise<File> {
  * Upload post media (image/video, ≤ 50MiB) and return its public URL.
  * Throws with a user-safe message on failure.
  */
-export async function uploadPostMedia(file: File, userId: string): Promise<string> {
+export async function uploadPostMedia(
+  file: File,
+  userId: string,
+  onProgress?: UploadProgressHandler
+): Promise<string> {
   // Cloudinary accepts up to 100MB and recompresses at ingest. The Supabase
   // Storage fallback bucket is capped lower, so oversized files effectively
   // require Cloudinary (the configured backend) — which is the norm.
@@ -254,19 +321,25 @@ export async function uploadPostMedia(file: File, userId: string): Promise<strin
   file = await normalizeImageOrientation(file);
 
   if (STORAGE_BACKEND === 'cloudinary') {
-    const url = (await uploadViaCloudinary(file, 'post')) || (await uploadViaCloudinaryUnsigned(file, 'post'));
+    const url =
+      (await uploadViaCloudinary(file, 'post', onProgress)) ||
+      (await uploadViaCloudinaryUnsigned(file, 'post', onProgress));
     if (url) return url;
   } else if (STORAGE_BACKEND === 'r2') {
-    const url = await uploadViaR2(file, 'post');
+    const url = await uploadViaR2(file, 'post', onProgress);
     if (url) return url;
   }
 
+  // Supabase Storage fallback has no byte-progress event; show a start tick and
+  // complete at 100 instead of leaving the bar frozen at the previous backend.
+  onProgress?.(5);
   const path = `${userId}/${crypto.randomUUID()}.${extOf(file.name)}`;
   const { error } = await supabase.storage
     .from(POST_MEDIA_BUCKET)
     .upload(path, file, { cacheControl: '31536000', upsert: false });
   if (error) throw new Error(`Upload failed: ${error.message}`);
 
+  onProgress?.(100);
   const { data } = supabase.storage.from(POST_MEDIA_BUCKET).getPublicUrl(path);
   return data.publicUrl;
 }

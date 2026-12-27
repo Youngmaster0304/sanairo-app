@@ -17,7 +17,7 @@ import {
   Compass,
 } from 'lucide-react';
 import { useAuthStore } from '../../stores/useAuthStore';
-import { useCreatorStats, useFeedPosts, useFollowCounts, useFollowRequests, useSavedPosts } from '../../hooks/useSupabase';
+import { useCreatorStats, useFeedPosts, useFollowCounts, useFollowRequests, useMyPendingPosts, useSavedPosts } from '../../hooks/useSupabase';
 import { uploadAvatar } from '../../lib/storage';
 import { useUIStore } from '../../stores/useUIStore';
 import { EditProfileModal } from './EditProfileModal';
@@ -43,7 +43,13 @@ export const ProfileView: React.FC = () => {
     ? 'bg-[#262626] text-[#F5F5F5] hover:bg-[#333333]'
     : 'bg-[#EFEFEF] text-[#111111] hover:bg-[#E4E4E4]';
 
-  const { data: posts = [], isLoading: postsLoading } = useFeedPosts();
+  const { data: feedPosts = [], isLoading: postsLoading } = useFeedPosts();
+  const { data: pendingPosts = [] } = useMyPendingPosts();
+  // Own posts held for review stay visible to their author, labelled in the grid.
+  const posts = React.useMemo(() => {
+    const seen = new Set(feedPosts.map((p) => p.id));
+    return [...pendingPosts.filter((p) => !seen.has(p.id)), ...feedPosts];
+  }, [feedPosts, pendingPosts]);
   const { data: savedPosts = [], isLoading: savedLoading } = useSavedPosts();
   const { data: followCounts } = useFollowCounts(user?.id);
   const { data: followRequests = [] } = useFollowRequests();
@@ -413,6 +419,11 @@ export const ProfileView: React.FC = () => {
                   {post.media_items && post.media_items.length > 1 && (
                     <span className="pointer-events-none absolute left-1.5 top-1.5 rounded-md bg-black/60 px-1.5 py-0.5 text-[10px] font-semibold text-white">
                       {post.media_items.length}
+                    </span>
+                  )}
+                  {post.visibility === 'pending_review' && (
+                    <span className="pointer-events-none absolute bottom-1.5 left-1.5 rounded-md bg-black/75 px-2 py-0.5 text-[10px] font-semibold text-white">
+                      Under review
                     </span>
                   )}
                 </>

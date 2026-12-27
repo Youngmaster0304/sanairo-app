@@ -4,6 +4,7 @@ import { useAuthStore } from '../../stores/useAuthStore';
 import { useCreateStory } from '../../hooks/useSupabase';
 import { uploadPostMedia } from '../../lib/storage';
 import { capturePhoto } from '../../lib/camera';
+import { useUIStore } from '../../stores/useUIStore';
 
 interface StoryComposerProps {
   open: boolean;
@@ -68,6 +69,7 @@ function drawCover(ctx: CanvasRenderingContext2D, img: HTMLImageElement, x: numb
  */
 export const StoryComposer: React.FC<StoryComposerProps> = ({ open, onClose }) => {
   const userId = useAuthStore((s) => s.user?.id);
+  const setUploadNotice = useUIStore((s) => s.setUploadNotice);
   const createStory = useCreateStory();
   const fileInputRef = useRef<HTMLInputElement>(null);
   const collageInputRef = useRef<HTMLInputElement>(null);
@@ -78,6 +80,7 @@ export const StoryComposer: React.FC<StoryComposerProps> = ({ open, onClose }) =
   const [caption, setCaption] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [isBusy, setIsBusy] = useState(false);
+  const [uploadPercent, setUploadPercent] = useState(0);
   // Same synchronous guard as the post composer: rapid taps must not create
   // several identical stories.
   const shareLock = useRef(false);
@@ -92,6 +95,8 @@ export const StoryComposer: React.FC<StoryComposerProps> = ({ open, onClose }) =
     setCaption('');
     setError(null);
     setIsBusy(false);
+    setUploadPercent(0);
+    setUploadNotice(null);
   };
 
   const close = () => {
@@ -211,19 +216,30 @@ export const StoryComposer: React.FC<StoryComposerProps> = ({ open, onClose }) =
     shareLock.current = true;
     setIsBusy(true);
     setError(null);
+    const uploadLabel = media.kind === 'video' ? 'Uploading story video' : 'Uploading story photo';
+    const reportProgress = (value: number) => {
+      const percent = Math.max(0, Math.min(100, Math.round(value)));
+      setUploadPercent(percent);
+      setUploadNotice({ label: uploadLabel, percent });
+    };
+    reportProgress(0);
     try {
       const finalFile = await exportWithEffect();
-      const mediaUrl = await uploadPostMedia(finalFile, userId);
+      const mediaUrl = await uploadPostMedia(finalFile, userId, (percent) => reportProgress(percent * 0.95));
+      reportProgress(98);
       await createStory.mutateAsync({
         mediaUrl,
         mediaType: finalFile.type.startsWith('video/') ? 'video' : 'image',
         caption: caption.trim() || undefined,
       });
+      reportProgress(100);
       close();
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not publish your story.');
       setIsBusy(false);
       shareLock.current = false;
+      setUploadPercent(0);
+      setUploadNotice(null);
     }
   };
 
@@ -266,7 +282,7 @@ export const StoryComposer: React.FC<StoryComposerProps> = ({ open, onClose }) =
           aria-label="Done"
           className="ripple-host rounded-full bg-[#0095F6] px-4 py-1.5 text-sm font-bold text-white disabled:opacity-40"
         >
-          {isBusy ? 'Sharing…' : 'Done'}
+          {isBusy ? `${uploadPercent}%` : 'Done'}
         </button>
       </div>
 
@@ -331,7 +347,7 @@ export const StoryComposer: React.FC<StoryComposerProps> = ({ open, onClose }) =
           className="ripple-host flex shrink-0 items-center gap-1.5 rounded-full bg-[#0095F6] px-4 py-2.5 text-sm font-bold text-white disabled:opacity-40"
         >
           <Send className="h-4 w-4" />
-          {isBusy ? 'Sharing…' : 'Share'}
+          {isBusy ? `Uploading ${uploadPercent}%…` : 'Share'}
         </button>
       </div>
 

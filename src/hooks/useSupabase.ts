@@ -1,5 +1,7 @@
+import { useEffect } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { supabase, supabaseUrl, supabaseAnonKey } from '../lib/supabase';
+import { matchesPeopleQuery } from '../lib/peopleSearch';
 import { Profile, Comment, Story, Event, EventTicket, Community, CommunityPost } from '../../lib/types';
 import {
   PostWithAuthor,
@@ -591,10 +593,19 @@ export function useCreatePost() {
       if (error) throw error;
 
       // Automatic content review runs in the background so publishing stays
-      // instant even when a classifier is slow. When content is removed the
-      // feed refreshes, the warning modal opens, and the session profile is
-      // re-read so a third strike flips the app to the suspended screen.
-      void moderatePost(data.id, frameUrls).then((moderation) => {
+      // instant even when a classifier is slow. A transient provider timeout
+      // can hold the post as `pending_review`; retry automatically before
+      // telling the author it needs a human review, so an ordinary first
+      // upload no longer disappears while the second attempt succeeds.
+      void (async () => {
+        let moderation = await moderatePost(data.id, frameUrls);
+        let retries = 0;
+        while (moderation.pending && retries < 2) {
+          retries += 1;
+          await new Promise((resolve) => setTimeout(resolve, retries * 2500));
+          moderation = await moderatePost(data.id, frameUrls, { recheck: true });
+        }
+
         if (moderation.pending) {
           // Media could not be judged automatically: the post is hidden until
           // a human reviews it, so tell the author instead of failing silently.
@@ -602,7 +613,13 @@ export function useCreatePost() {
           useUIStore.getState().setReviewNotice(moderation.reason);
           return;
         }
-        if (!moderation.flagged) return;
+        if (!moderation.flagged) {
+          if (retries > 0) {
+            queryClient.invalidateQueries({ queryKey: ['posts'] });
+            useUIStore.getState().setReviewNotice(null);
+          }
+          return;
+        }
         queryClient.invalidateQueries({ queryKey: ['posts'] });
         useUIStore.getState().setContentWarning({
           count: moderation.warning_count,
@@ -611,7 +628,7 @@ export function useCreatePost() {
           banned: moderation.banned,
         });
         void useAuthStore.getState().refreshProfile();
-      });
+      })();
 
       return { post: data };
     },
@@ -619,6 +636,86 @@ export function useCreatePost() {
       queryClient.invalidateQueries({ queryKey: ['posts'] });
     },
   });
+}
+
+/**
+ * Re-run the automatic safety check for the signed-in author's posts that were
+ * held by an earlier classifier outage. Runs once per mount; never deletes a
+ * post and never delays app startup. A clean verdict releases the post, a
+ * flagged verdict is handled by the normal warning flow.
+ */
+export function usePendingModerationRecovery() {
+  const userId = useAuthStore((s) => s.user?.id);
+  const queryClient = useQueryClient();
+
+  useEffect(() => {
+    if (!userId) return;
+    let cancelled = false;
+    void (async () => {
+      const { data } = await supabase
+        .from('posts')
+        .select('id')
+        .eq('author_id', userId)
+        .eq('visibility', 'pending_review')
+        .order('created_at', { ascending: false })
+        .limit(5);
+      if (!data || data.length === 0) return;
+
+      let resolved = false;
+      for (const row of data) {
+        if (cancelled) return;
+        const result = await moderatePost(row.id as string, [], { recheck: true });
+        if (!result.pending) resolved = true;
+      }
+      if (resolved && !cancelled) {
+        queryClient.invalidateQueries({ queryKey: ['posts'] });
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [userId, queryClient]);
+}
+
+/**
+ * Load one visible post with everything PostViewerModal needs. Used when a
+ * notification is tapped, so the viewer can open the exact post or video.
+ */
+export async function fetchPostForViewer(
+  postId: string,
+  userId: string | null | undefined
+): Promise<PostWithAuthor | null> {
+  const { data: post, error } = await supabase
+    .from('posts')
+    .select('*')
+    .eq('id', postId)
+    .eq('visibility', 'visible')
+    .maybeSingle();
+  if (error || !post) return null;
+
+  const [profileRes, likesRes, savesRes, mediaMap] = await Promise.all([
+    supabase.from('profiles').select('*').eq('id', post.author_id).maybeSingle(),
+    userId
+      ? supabase.from('likes').select('post_id').eq('post_id', post.id).eq('user_id', userId).maybeSingle()
+      : Promise.resolve({ data: null }),
+    userId
+      ? supabase.from('post_saves').select('post_id').eq('post_id', post.id).eq('user_id', userId).maybeSingle()
+      : Promise.resolve({ data: null }),
+    fetchMediaItems([post.id]),
+  ]);
+
+  return {
+    ...post,
+    author: (profileRes.data || {
+      id: post.author_id,
+      username: 'member',
+      display_name: 'Sanairo Member',
+      avatar_url: null,
+    }) as Profile,
+    is_liked_by_user: !!likesRes.data,
+    is_saved_by_user: !!savesRes.data,
+    media_items: mediaMap.get(post.id),
+  };
 }
 
 export function useToggleLike() {
@@ -970,12 +1067,18 @@ export function usePublicPosts(authorId: string | null | undefined) {
     queryFn: async (): Promise<PostWithAuthor[]> => {
       if (!authorId) return [];
       const { data: { user } } = await supabase.auth.getUser();
+      const ownProfile = !!user && user.id === authorId;
 
-      const { data: posts } = await supabase
+      // The author also sees their own posts held for review, clearly marked
+      // "Under review" in the profile grid. Everyone else sees visible posts only.
+      let postsQuery = supabase
         .from('posts')
         .select('*')
-        .eq('author_id', authorId)
-        .eq('visibility', 'visible')
+        .eq('author_id', authorId);
+      postsQuery = ownProfile
+        ? postsQuery.in('visibility', ['visible', 'pending_review'])
+        : postsQuery.eq('visibility', 'visible');
+      const { data: posts } = await postsQuery
         .order('created_at', { ascending: false })
         .limit(30);
 
@@ -1014,6 +1117,45 @@ export function usePublicPosts(authorId: string | null | undefined) {
       }));
     },
     staleTime: 30_000,
+  });
+}
+
+/**
+ * The signed-in author's own posts held as `pending_review`. Feed queries only
+ * return visible posts, so without this the author would watch a post vanish.
+ * They are rendered only on the author's profile with an "Under review" badge.
+ */
+export function useMyPendingPosts() {
+  const userId = useAuthStore((s) => s.user?.id);
+  const profile = useAuthStore((s) => s.user);
+  return useQuery({
+    queryKey: ['posts', 'pending', userId],
+    enabled: !!userId,
+    queryFn: async (): Promise<PostWithAuthor[]> => {
+      if (!userId) return [];
+      const { data: posts, error } = await supabase
+        .from('posts')
+        .select('*')
+        .eq('author_id', userId)
+        .eq('visibility', 'pending_review')
+        .order('created_at', { ascending: false })
+        .limit(30);
+      if (error || !posts || posts.length === 0) return [];
+      const mediaItemsMap = await fetchMediaItems(posts.map((p) => p.id));
+      return posts.map((post) => ({
+        ...post,
+        author: (profile || {
+          id: post.author_id,
+          username: 'member',
+          display_name: 'Sanairo Member',
+          avatar_url: null,
+        }) as Profile,
+        is_liked_by_user: false,
+        is_saved_by_user: false,
+        media_items: mediaItemsMap.get(post.id),
+      }));
+    },
+    staleTime: 15_000,
   });
 }
 
@@ -1923,6 +2065,29 @@ export function useCourses() {
 // ============================================================================
 
 export function useNotifications() {
+  const queryClient = useQueryClient();
+  const userId = useAuthStore((s) => s.user?.id);
+
+  // New likes/comments/messages should reach the bell without a reload. The
+  // realtime subscription is instant where enabled; polling is the fallback.
+  useEffect(() => {
+    if (!userId) return;
+    // The bell (Header) and the notifications sheet both call this hook. Supabase
+    // reuses a channel by topic, so a shared topic would try to add callbacks to
+    // an already-subscribed channel and throw; give every caller its own topic.
+    const channel = supabase
+      .channel(`notifications-${userId}-${Math.random().toString(36).slice(2)}`)
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'notifications', filter: `user_id=eq.${userId}` },
+        () => queryClient.invalidateQueries({ queryKey: ['notifications'] })
+      )
+      .subscribe();
+    return () => {
+      supabase.removeChannel(channel);
+    };
+  }, [userId, queryClient]);
+
   return useQuery({
     queryKey: ['notifications'],
     queryFn: async () => {
@@ -1940,6 +2105,7 @@ export function useNotifications() {
       return data;
     },
     staleTime: 10_000,
+    refetchInterval: 15_000,
   });
 }
 
@@ -2142,31 +2308,24 @@ export interface PeopleSearchResult {
  */
 export function useProfileSearch(search: string) {
   const userId = useAuthStore((s) => s.user?.id);
-  const cleaned = search
-    .trim()
-    .replace(/^@+/, '')
-    .replace(/[%,()\\]/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim();
+  const queryText = search.trim();
 
   return useQuery({
-    queryKey: ['profile-search', userId, cleaned.toLowerCase()],
+    // The directory is cached once and filtered on the client, so typing does
+    // not refetch every profile on each keystroke. A single SQL ILIKE cannot
+    // match "Rakesh Gupta 87655" when the username is `rakeshgupta87655` and
+    // the display name is "Rakesh bhai"; token matching across fields can.
+    queryKey: ['profile-search', userId],
     enabled: !!userId,
     queryFn: async (): Promise<PeopleSearchResult[]> => {
-      let query = supabase
-        .from('profiles')
-        .select('*')
-        .eq('is_internal', false)
-        .neq('id', userId!)
-        .order('username', { ascending: true })
-        .limit(50);
-      if (cleaned) {
-        query = query.or(
-          `username.ilike.%${cleaned}%,display_name.ilike.%${cleaned}%,bio.ilike.%${cleaned}%`,
-        );
-      }
       const [{ data: profiles, error }, { data: follows }, { data: requests }] = await Promise.all([
-        query,
+        supabase
+          .from('profiles')
+          .select('*')
+          .eq('is_internal', false)
+          .neq('id', userId!)
+          .order('username', { ascending: true })
+          .limit(1000),
         supabase.from('follows').select('following_id').eq('follower_id', userId!),
         supabase.from('follow_requests').select('target_id').eq('requester_id', userId!),
       ]);
@@ -2179,6 +2338,7 @@ export function useProfileSearch(search: string) {
         isRequested: requested.has(profile.id),
       }));
     },
+    select: (rows) => rows.filter((row) => matchesPeopleQuery(row.profile, queryText)),
     staleTime: 15_000,
   });
 }

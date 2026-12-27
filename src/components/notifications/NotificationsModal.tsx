@@ -1,15 +1,22 @@
 import React, { useState } from 'react';
-import { Check, Heart, Users, X } from 'lucide-react';
+import { Check, Heart, MessageCircle, UserPlus, Users, X } from 'lucide-react';
 import { BottomSheetModal } from '../ui/BottomSheetModal';
 import { ListSkeleton } from '../ui/Skeletons';
 import { useUIStore } from '../../stores/useUIStore';
-import { useFollowRequests, useNotifications, useMarkNotificationRead, useRespondFollowRequest } from '../../hooks/useSupabase';
+import { useAuthStore } from '../../stores/useAuthStore';
+import {
+  fetchPostForViewer,
+  useFollowRequests,
+  useNotifications,
+  useMarkNotificationRead,
+  useRespondFollowRequest,
+} from '../../hooks/useSupabase';
 import { timeAgo } from '../../lib/time';
 
 type Group = 'social' | 'community';
 
 const GROUP_TYPES: Record<Group, string[]> = {
-  social: ['like', 'comment', 'follow', 'follow_request'],
+  social: ['like', 'comment_like', 'comment', 'message', 'follow', 'follow_request'],
   community: ['event_reminder', 'community_invite', 'course_update'],
 };
 
@@ -30,9 +37,22 @@ function describe(n: NotificationRow): { title: string; body: string } {
     case 'follow_request':
       return { title: `${p.requester_username || 'Someone'} requested to follow you`, body: 'Your account is private. Accept to let them see your posts.' };
     case 'like':
-      return { title: `${p.liker_username || 'Someone'} liked your post`, body: p.post_id ? 'Tap to view the conversation.' : '' };
+      return { title: `${p.liker_username || 'Someone'} liked your post`, body: p.post_id ? 'Tap to open the post.' : '' };
+    case 'comment_like':
+      return {
+        title: `${p.liker_username || 'Someone'} liked your comment`,
+        body: p.comment_body ? `“${p.comment_body}” — tap to open the post.` : p.post_id ? 'Tap to open the post.' : '',
+      };
     case 'comment':
-      return { title: `${p.commenter_username || 'Someone'} commented on your post`, body: p.comment_body || '' };
+      return {
+        title: `${p.commenter_username || 'Someone'} commented on your post`,
+        body: p.comment_body ? `“${p.comment_body}” — tap to open the post.` : p.post_id ? 'Tap to open the post.' : '',
+      };
+    case 'message':
+      return {
+        title: `${p.sender_username || 'Someone'} sent you a message`,
+        body: p.body ? `“${p.body}” — tap to open the chat.` : 'Tap to open the chat.',
+      };
     case 'habit_nudge':
       return { title: p.title || 'Mindful Break Nudge 🌿', body: p.body || 'Time for a quick reset — pause and breathe.' };
     case 'event_reminder':
@@ -47,7 +67,16 @@ function describe(n: NotificationRow): { title: string; body: string } {
 }
 
 export const NotificationsModal: React.FC = () => {
-  const { isNotificationsOpen, setNotificationsOpen, showToast, isDarkMode } = useUIStore();
+  const {
+    isNotificationsOpen,
+    setNotificationsOpen,
+    setMessagesOpen,
+    setViewerPost,
+    setPublicProfileUsername,
+    showToast,
+    isDarkMode,
+  } = useUIStore();
+  const userId = useAuthStore((s) => s.user?.id);
   const [activeGroup, setActiveGroup] = useState<Group>('social');
 
   const { data: notifications = [], isLoading } = useNotifications();
@@ -59,6 +88,57 @@ export const NotificationsModal: React.FC = () => {
   const visible = (notifications as NotificationRow[]).filter(
     (n) => n.type && GROUP_TYPES[activeGroup].includes(n.type)
   );
+
+  /** Tap behaviour per notification type: open the exact post, chat, or profile. */
+  const openNotification = async (n: NotificationRow) => {
+    if (!n.read) markRead.mutate(n.id);
+    const p = n.payload || {};
+
+    if (n.type === 'like' || n.type === 'comment_like' || n.type === 'comment') {
+      const postId = p.post_id;
+      if (!postId) {
+        showToast('That post is no longer available.');
+        return;
+      }
+      setNotificationsOpen(false);
+      const post = await fetchPostForViewer(postId, userId);
+      if (!post) {
+        showToast('That post is no longer available.');
+        return;
+      }
+      setViewerPost(post);
+      return;
+    }
+
+    if (n.type === 'message') {
+      const conversationId = p.conversation_id;
+      if (!conversationId) {
+        showToast('That conversation is no longer available.');
+        return;
+      }
+      setNotificationsOpen(false);
+      window.setTimeout(() => {
+        window.dispatchEvent(
+          new CustomEvent('sanairo:open-dm-conversation', { detail: { conversationId } })
+        );
+      }, 0);
+      return;
+    }
+
+    if (n.type === 'follow' || n.type === 'follow_request') {
+      const username = n.type === 'follow' ? p.follower_username : p.requester_username;
+      if (username) {
+        setNotificationsOpen(false);
+        setPublicProfileUsername(username);
+      }
+    }
+  };
+
+  const typeIcon = (n: NotificationRow) => {
+    if (n.type === 'message') return <MessageCircle className="h-4 w-4" />;
+    if (n.type === 'follow' || n.type === 'follow_request') return <UserPlus className="h-4 w-4" />;
+    return <Heart className="h-4 w-4 fill-current" />;
+  };
 
   const accent: Record<Group, { text: string; border: string; glow: string }> = {
     social: { text: 'text-[#0095F6]', border: 'border-[#0095F6]/40', glow: '' },
@@ -79,7 +159,7 @@ export const NotificationsModal: React.FC = () => {
             onClick={() => setActiveGroup('social')}
             className={`flex-1 py-1.5 rounded-full flex items-center justify-center gap-1.5 transition-all ${
               activeGroup === 'social'
-                ? 'bg-[#FF2E88] text-white font-bold shadow'
+                ? 'bg-[#0095F6] text-white font-bold shadow'
                 : isDarkMode ? 'text-[#9A9A9A] hover:text-white' : 'text-slate-500 hover:text-slate-900'
             }`}
           >
@@ -150,18 +230,30 @@ export const NotificationsModal: React.FC = () => {
               >
                 <button
                   type="button"
-                  onClick={() => {
-                    if (unread) markRead.mutate(n.id);
-                  }}
+                  onClick={() => void openNotification(n)}
                   className="w-full text-left"
                 >
-                  <div className="flex items-center justify-between mb-1">
-                    <span className={`text-xs font-bold ${a.text} font-display`}>{title}</span>
-                    <span className={`text-[10px] ${isDarkMode ? 'text-[#9A9A9A]' : 'text-slate-500'}`}>{timeAgo(n.created_at)}</span>
+                  <div className="flex items-start gap-2.5">
+                    <span
+                      aria-hidden="true"
+                      className={`mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full ${
+                        n.type === 'message'
+                          ? 'bg-[#0095F6]/15 text-[#0095F6]'
+                          : `${isDarkMode ? 'bg-white/[0.07]' : 'bg-slate-100'} ${a.text}`
+                      }`}
+                    >
+                      {typeIcon(n)}
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className="mb-1 flex items-center justify-between gap-2">
+                        <span className={`text-xs font-bold ${a.text} font-display`}>{title}</span>
+                        <span className={`shrink-0 text-[10px] ${isDarkMode ? 'text-[#9A9A9A]' : 'text-slate-500'}`}>{timeAgo(n.created_at)}</span>
+                      </span>
+                      {body && (
+                        <span className={`block font-body text-xs leading-relaxed ${isDarkMode ? 'text-[#F5F5F5]/90' : 'text-slate-700'}`}>{body}</span>
+                      )}
+                    </span>
                   </div>
-                  {body && (
-                    <p className={`font-body text-xs leading-relaxed ${isDarkMode ? 'text-[#F5F5F5]/90' : 'text-slate-700'}`}>{body}</p>
-                  )}
                 </button>
                 {requesterId && (
                   <div className="mt-2.5 flex gap-2">

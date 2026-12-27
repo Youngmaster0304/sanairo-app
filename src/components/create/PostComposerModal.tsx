@@ -13,7 +13,7 @@ import { contentTags } from '../../constants/theme';
 import { Button } from '../ui/Button';
 
 export const PostComposerModal: React.FC = () => {
-  const { isComposerOpen, setComposerOpen, isDarkMode, showToast } = useUIStore();
+  const { isComposerOpen, setComposerOpen, isDarkMode, showToast, setUploadNotice } = useUIStore();
   const createPost = useCreatePost();
   const queryClient = useQueryClient();
   const currentUserId = useAuthStore((s) => s.user?.id);
@@ -25,7 +25,6 @@ export const PostComposerModal: React.FC = () => {
   const [selectedFiles, setSelectedFiles] = useState<File[]>([]);
   const [previews, setPreviews] = useState<string[]>([]);
   const [previewIndex, setPreviewIndex] = useState(0);
-  const selectedFile = selectedFiles[0] ?? null;
   const previewUrl = previews[previewIndex] ?? null;
   const [step, setStep] = useState<'select' | 'compose'>('select');
   const [error, setError] = useState<string | null>(null);
@@ -35,6 +34,7 @@ export const PostComposerModal: React.FC = () => {
   // button looked idle for the entire upload of a long video, so people tapped
   // it repeatedly and created duplicate posts.
   const [publishStage, setPublishStage] = useState<'idle' | 'uploading' | 'saving'>('idle');
+  const [uploadPercent, setUploadPercent] = useState(0);
   // Synchronous lock: state updates are async, so several taps in the same tick
   // would all pass an "isPublishing" state check and create duplicate posts.
   const publishLock = useRef(false);
@@ -113,28 +113,70 @@ export const PostComposerModal: React.FC = () => {
   const customTags = selectedTags.filter((t) => !(contentTags as readonly string[]).includes(t));
 
   const isPublishing = publishStage !== 'idle';
+  const isVideoSelection = !!selectedFiles[0]?.type.startsWith('video/');
+  const uploadLabel =
+    selectedFiles.length === 0
+      ? 'Publishing post'
+      : isVideoSelection
+        ? 'Uploading video'
+        : selectedFiles.length > 1
+          ? `Uploading ${selectedFiles.length} photos`
+          : 'Uploading photo';
 
   const handlePost = async () => {
     if (createPost.isPending || publishLock.current) return;
     publishLock.current = true;
     setError(null);
     setPublishStage('uploading');
+
+    const reportProgress = (value: number) => {
+      const percent = Math.max(0, Math.min(100, Math.round(value)));
+      setUploadPercent(percent);
+      setUploadNotice({ label: uploadLabel, percent });
+    };
+    reportProgress(0);
+
     try {
-      // Upload every selected file first (Cloudinary recompresses at ingest)
+      // Upload every selected file first (Cloudinary recompresses at ingest).
+      // Live byte progress from storage.ts fills 0–90%; frame prep and saving
+      // fill the rest so the percentage never jumps backwards without a retry.
       let mediaUrl: string | undefined;
       let frameUrls: string[] = [];
       let uploadedUrls: string[] = [];
       if (selectedFiles.length > 0 && currentUserId) {
-        uploadedUrls = await Promise.all(selectedFiles.map((f) => uploadPostMedia(f, currentUserId)));
+        const fileProgress = selectedFiles.map(() => 0);
+        const averageProgress = () =>
+          fileProgress.reduce((sum, value) => sum + value, 0) / Math.max(1, fileProgress.length);
+        uploadedUrls = await Promise.all(
+          selectedFiles.map((file, index) =>
+            uploadPostMedia(file, currentUserId, (percent) => {
+              fileProgress[index] = percent;
+              reportProgress(averageProgress() * 0.9);
+            })
+          )
+        );
         mediaUrl = uploadedUrls[0];
+        reportProgress(90);
+
         // Videos are moderated through extracted frames (soft-porn detection).
         // Frame extraction can fail on some device codecs; publishing must not
         // fail with it — the server derives frames from the video URL itself.
         if (selectedFiles[0].type.startsWith('video/')) {
           try {
-            const frames = await extractVideoFrames(selectedFiles[0], 5);
+            reportProgress(92);
+            const frames = await extractVideoFrames(selectedFiles[0], 3);
+            const frameProgress = frames.map(() => 0);
+            const averageFrameProgress = () =>
+              frameProgress.length === 0
+                ? 1
+                : frameProgress.reduce((sum, value) => sum + value, 0) / frameProgress.length;
             const uploaded = await Promise.all(
-              frames.map((frame) => uploadPostMedia(frame, currentUserId))
+              frames.map((frame, index) =>
+                uploadPostMedia(frame, currentUserId, (percent) => {
+                  frameProgress[index] = percent;
+                  reportProgress(92 + averageFrameProgress() * 0.06);
+                })
+              )
             );
             frameUrls = uploaded.filter((u): u is string => typeof u === 'string' && !!u);
           } catch {
@@ -145,6 +187,7 @@ export const PostComposerModal: React.FC = () => {
         mediaUrl = previews[0];
       }
       setPublishStage('saving');
+      reportProgress(98);
       const created = await createPost.mutateAsync({
         caption: caption.trim(),
         contentTags: selectedTags,
@@ -173,6 +216,7 @@ export const PostComposerModal: React.FC = () => {
           // The post itself is live with its first media item either way.
         }
       }
+      reportProgress(100);
       handleClose();
       showToast('Post shared');
     } catch (e) {
@@ -180,12 +224,16 @@ export const PostComposerModal: React.FC = () => {
     } finally {
       publishLock.current = false;
       setPublishStage('idle');
+      setUploadPercent(0);
+      setUploadNotice(null);
     }
   };
 
   const handleClose = () => {
     publishLock.current = false;
     setPublishStage('idle');
+    setUploadPercent(0);
+    setUploadNotice(null);
     setCaption('');
     setSelectedTags([]);
     setCustomTagInput('');
@@ -212,11 +260,32 @@ export const PostComposerModal: React.FC = () => {
             aria-label="Share post"
             className="text-[#0095F6] font-bold text-sm disabled:opacity-40"
           >
-            {publishStage === 'uploading' ? 'Uploading…' : publishStage === 'saving' || createPost.isPending ? 'Sharing…' : 'Share'}
+            {publishStage === 'uploading'
+              ? `Uploading ${uploadPercent}%`
+              : publishStage === 'saving' || createPost.isPending
+                ? 'Sharing…'
+                : 'Share'}
           </button>
         )}
         {step === 'select' && <div className="w-10" />}
       </div>
+
+      {/* The upload bar is visible under the header at every scroll position. */}
+      {isPublishing && (
+        <div
+          role="progressbar"
+          aria-valuemin={0}
+          aria-valuemax={100}
+          aria-valuenow={uploadPercent}
+          aria-label={uploadLabel}
+          className={`h-1 w-full shrink-0 overflow-hidden ${isDarkMode ? 'bg-white/10' : 'bg-slate-100'}`}
+        >
+          <div
+            className="h-full bg-[#0095F6] transition-[width] duration-200"
+            style={{ width: `${uploadPercent}%` }}
+          />
+        </div>
+      )}
 
       {/* Step 1: Select media */}
       {step === 'select' && (
@@ -426,7 +495,7 @@ export const PostComposerModal: React.FC = () => {
               {isPublishing ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
               <span>
                 {publishStage === 'uploading'
-                  ? (selectedFile?.type.startsWith('video/') ? 'Uploading video…' : 'Uploading photo…')
+                  ? `${isVideoSelection ? 'Uploading video' : selectedFiles.length > 1 ? 'Uploading photos' : 'Uploading photo'} ${uploadPercent}%…`
                   : publishStage === 'saving' || createPost.isPending
                     ? 'Publishing…'
                     : 'Share Post'}

@@ -7,6 +7,7 @@ import { timeAgo } from '../../lib/time';
 import { sharePost } from '../../lib/share';
 import { videoPlaybackUrl, videoPosterUrl } from '../../lib/feedMedia';
 import { BufferingOverlay } from '../ui/Spinner';
+import { Avatar } from '../ui/Avatar';
 import { PostActionsSheet } from './PostActionsSheet';
 import { Skeleton } from '../ui/Skeletons';
 
@@ -217,14 +218,10 @@ const PostCardComponent: React.FC<PostCardProps> = ({ post, onOpenComments }) =>
           >
             <div className={`rounded-full p-[2px] ${isDarkMode ? 'bg-[#0A0A0B]' : 'bg-white'}`}>
               <div className={`h-[42px] w-[42px] overflow-hidden rounded-full ${isDarkMode ? 'bg-[#171C27]' : 'bg-slate-100'}`}>
-                {post.author.avatar_url ? (
-                  <img src={post.author.avatar_url} alt={post.author.username} className="h-full w-full object-cover" />
-                ) : (
-                  // A stranger's stock face reads as a bug; the initial does not.
-                  <span className={`flex h-full w-full items-center justify-center text-sm font-bold ${ink}`}>
-                    {(post.author.username || 'S').slice(0, 1).toUpperCase()}
-                  </span>
-                )}
+                {/* Shared Avatar falls back to the initial when a Google-hosted
+                    photo fails in the Android WebView, so a broken image never
+                    shows as raw alt text in the feed header. */}
+                <Avatar src={post.author.avatar_url} alt={post.author.username} size="md" />
               </div>
             </div>
           </div>

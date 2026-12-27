@@ -1,8 +1,9 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ArrowLeft, Plus, Search, Send, X } from 'lucide-react';
+import { ArrowLeft, Plus, Search, Send, Smile, X } from 'lucide-react';
 import { useUIStore } from '../../stores/useUIStore';
 import { useAuthStore } from '../../stores/useAuthStore';
 import { Avatar } from '../ui/Avatar';
+import { EmojiPicker } from '../feed/EmojiPicker';
 import { ListSkeleton } from '../ui/Skeletons';
 import { timeAgo } from '../../lib/time';
 import { useQuery } from '@tanstack/react-query';
@@ -27,23 +28,38 @@ export const MessagesModal: React.FC = () => {
   const startConversation = useStartConversation();
 
   // Anywhere in the app can ask to message a person (profile Message button):
-  // dispatch window event 'sanairo:open-dm' with { userId } in detail.
+  // dispatch 'sanairo:open-dm' with { userId }. Notifications dispatch
+  // 'sanairo:open-dm-conversation' with { conversationId } to open the exact thread.
   useEffect(() => {
-    const handler = async (e: Event) => {
+    const openConversation = (conversationId: string) => {
+      setMessagesOpen(true);
+      setPicking(false);
+      setSearch('');
+      setActiveConversation(conversationId);
+    };
+
+    const onPerson = async (e: Event) => {
       const userId = (e as CustomEvent<{ userId?: string }>).detail?.userId;
       if (!userId) return;
       try {
         const conversationId = await startConversation.mutateAsync(userId);
-        setMessagesOpen(true);
-        setPicking(false);
-        setSearch('');
-        setActiveConversation(conversationId);
+        openConversation(conversationId);
       } catch {
         showToast('Could not open the conversation');
       }
     };
-    window.addEventListener('sanairo:open-dm', handler);
-    return () => window.removeEventListener('sanairo:open-dm', handler);
+
+    const onConversation = (e: Event) => {
+      const conversationId = (e as CustomEvent<{ conversationId?: string }>).detail?.conversationId;
+      if (conversationId) openConversation(conversationId);
+    };
+
+    window.addEventListener('sanairo:open-dm', onPerson);
+    window.addEventListener('sanairo:open-dm-conversation', onConversation);
+    return () => {
+      window.removeEventListener('sanairo:open-dm', onPerson);
+      window.removeEventListener('sanairo:open-dm-conversation', onConversation);
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -261,7 +277,9 @@ const ChatThread: React.FC<{
   const markRead = useMarkConversationRead();
   const [draft, setDraft] = useState('');
   const [error, setError] = useState<string | null>(null);
+  const [isPickerOpen, setIsPickerOpen] = useState(false);
   const endRef = useRef<HTMLDivElement>(null);
+  const draftRef = useRef<HTMLTextAreaElement>(null);
 
   const thread = conversations.find((c) => c.id === conversationId);
 
@@ -305,6 +323,22 @@ const ChatThread: React.FC<{
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Message could not be sent.');
     }
+  };
+
+  /** Insert an emoji (or GIF link) at the caret and keep focus in the box. */
+  const insertDraftText = (text: string) => {
+    const el = draftRef.current;
+    const start = el?.selectionStart ?? draft.length;
+    const end = el?.selectionEnd ?? draft.length;
+    const next = `${draft.slice(0, start)}${text}${draft.slice(end)}`;
+    setDraft(next);
+    window.requestAnimationFrame(() => {
+      const node = draftRef.current;
+      if (!node) return;
+      node.focus();
+      const caret = start + text.length;
+      node.setSelectionRange(caret, caret);
+    });
   };
 
   return (
@@ -372,8 +406,38 @@ const ChatThread: React.FC<{
         <div ref={endRef} />
       </div>
 
+      {isPickerOpen && (
+        <div className={`border-t px-3 pt-1 ${isDarkMode ? 'border-white/10' : 'border-gray-100'}`}>
+          <EmojiPicker
+            onPickEmoji={(emoji) => insertDraftText(emoji)}
+            onPickGif={(url) => {
+              setDraft((prev) => (prev.trim() ? `${prev.trim()} ${url}` : url));
+              setIsPickerOpen(false);
+              draftRef.current?.focus();
+            }}
+            onClose={() => setIsPickerOpen(false)}
+          />
+        </div>
+      )}
+
       <div className={`flex items-end gap-2 border-t px-3 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] ${isDarkMode ? 'border-white/10' : 'border-gray-100'}`}>
+        <button
+          type="button"
+          onClick={() => setIsPickerOpen((open) => !open)}
+          aria-label="Add emoji or GIF"
+          aria-expanded={isPickerOpen}
+          className={`shrink-0 rounded-full p-2.5 transition-colors ${
+            isPickerOpen
+              ? 'text-[#0095F6]'
+              : isDarkMode
+                ? 'text-[#A8A8A8] hover:bg-white/[0.07] hover:text-white'
+                : 'text-slate-500 hover:bg-slate-100 hover:text-slate-900'
+          }`}
+        >
+          <Smile className="h-5 w-5" />
+        </button>
         <textarea
+          ref={draftRef}
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
           onKeyDown={(e) => {

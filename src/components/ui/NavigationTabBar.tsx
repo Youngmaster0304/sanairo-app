@@ -118,7 +118,7 @@ export const NavigationTabBar: React.FC = () => {
             }`}
           >
             {user?.avatar_url ? (
-              <img src={user.avatar_url} alt="" className="h-full w-full object-cover" />
+              <img src={user.avatar_url} alt="" referrerPolicy="no-referrer" onError={(e) => { e.currentTarget.style.display = 'none'; }} className="h-full w-full object-cover" />
             ) : (
               // Initial instead of a stock photo: a stranger's face in your own
               // tab bar reads as a bug.

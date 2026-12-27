@@ -12,6 +12,7 @@ import { PostCard } from './components/feed/PostCard';
 import { CommentModal } from './components/feed/CommentModal';
 import { PostViewerModal } from './components/feed/PostViewerModal';
 import { Toast } from './components/ui/Toast';
+import { UploadProgressBanner } from './components/ui/UploadProgressBanner';
 import { FeedSkeleton } from './components/ui/Skeletons';
 import { useTabScrollMemory } from './hooks/useTabScrollMemory';
 import { ExploreView } from './components/explore/ExploreView';
@@ -35,7 +36,7 @@ import { IntroSplash } from './components/intro/IntroSplash';
 import { useUIStore } from './stores/useUIStore';
 import { useFeedStore } from './stores/useFeedStore';
 import { Check, Compass, Plus, Sparkles, Users } from 'lucide-react';
-import { useFeedPosts, useStories } from './hooks/useSupabase';
+import { useFeedPosts, usePendingModerationRecovery, useStories } from './hooks/useSupabase';
 import { StoryViewer } from './components/stories/StoryViewer';
 import { EmptyState } from './components/ui/EmptyState';
 
@@ -182,6 +183,10 @@ export const App: React.FC = () => {
 
   // Each tab remembers where the user stopped scrolling.
   useTabScrollMemory(activeTab);
+
+  // Retry the safety check for the author's posts held by an earlier reviewer
+  // outage, so a held post can return without re-uploading it.
+  usePendingModerationRecovery();
 
   // Minimum intro beat so the dolphin animation is always seen in full.
   const [introElapsed, setIntroElapsed] = useState(false);
@@ -456,6 +461,7 @@ export const App: React.FC = () => {
         </div>
       )}
       <Toast />
+      <UploadProgressBanner />
       <NotificationsModal />
       <MessagesModal />
       <ContentWarningModal />

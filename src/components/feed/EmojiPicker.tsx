@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Search, X } from 'lucide-react';
 import { GifResult, isGifSearchEnabled, searchGifs } from '../../lib/gifs';
+import { useUIStore } from '../../stores/useUIStore';
 
 /**
  * Emoji + GIF picker for the comment composer.
@@ -36,6 +37,7 @@ interface EmojiPickerProps {
 }
 
 export const EmojiPicker: React.FC<EmojiPickerProps> = ({ onPickEmoji, onPickGif, onClose }) => {
+  const isDarkMode = useUIStore((s) => s.isDarkMode);
   const gifsAvailable = isGifSearchEnabled;
   const [tab, setTab] = useState<'emoji' | 'gif'>('emoji');
   const [query, setQuery] = useState('');
@@ -86,13 +88,23 @@ export const EmojiPicker: React.FC<EmojiPickerProps> = ({ onPickEmoji, onPickGif
   }, [tab, query, gifsAvailable]);
 
   return (
-    <div className="mt-2 rounded-2xl border border-white/10 bg-[#141414] overflow-hidden">
+    <div
+      className={`mt-2 overflow-hidden rounded-2xl border ${
+        isDarkMode ? 'border-white/10 bg-[#141414]' : 'border-black/10 bg-slate-50'
+      }`}
+    >
       <div className="flex items-center justify-between px-2 pt-2">
         <div className="flex gap-1">
           <button
             type="button"
             onClick={() => setTab('emoji')}
-            className={`px-3 py-1 rounded-full text-[11px] font-bold ${tab === 'emoji' ? 'bg-[#0095F6] text-white' : 'text-[#9A9A9A]'}`}
+            className={`px-3 py-1 rounded-full text-[11px] font-bold ${
+              tab === 'emoji'
+                ? 'bg-[#0095F6] text-white'
+                : isDarkMode
+                  ? 'text-[#9A9A9A]'
+                  : 'text-slate-500'
+            }`}
           >
             Emoji
           </button>
@@ -100,13 +112,24 @@ export const EmojiPicker: React.FC<EmojiPickerProps> = ({ onPickEmoji, onPickGif
             <button
               type="button"
               onClick={() => setTab('gif')}
-              className={`px-3 py-1 rounded-full text-[11px] font-bold ${tab === 'gif' ? 'bg-[#0095F6] text-white' : 'text-[#9A9A9A]'}`}
+              className={`px-3 py-1 rounded-full text-[11px] font-bold ${
+                tab === 'gif'
+                  ? 'bg-[#0095F6] text-white'
+                  : isDarkMode
+                    ? 'text-[#9A9A9A]'
+                    : 'text-slate-500'
+              }`}
             >
               GIF
             </button>
           )}
         </div>
-        <button type="button" onClick={onClose} aria-label="Close picker" className="p-1 text-[#9A9A9A]">
+        <button
+          type="button"
+          onClick={onClose}
+          aria-label="Close picker"
+          className={`p-1 ${isDarkMode ? 'text-[#9A9A9A]' : 'text-slate-500'}`}
+        >
           <X className="w-4 h-4" />
         </button>
       </div>
@@ -115,14 +138,17 @@ export const EmojiPicker: React.FC<EmojiPickerProps> = ({ onPickEmoji, onPickGif
         <div className="max-h-[190px] overflow-y-auto no-scrollbar px-2 pb-2 pt-1">
           {EMOJI_GROUPS.map((group) => (
             <div key={group.label} className="mb-1.5">
-              <p className="text-[10px] uppercase tracking-wider text-[#6E6E6E] font-bold px-1 mb-1">{group.label}</p>
+              <p className={`text-[10px] uppercase tracking-wider font-bold px-1 mb-1 ${isDarkMode ? 'text-[#6E6E6E]' : 'text-slate-500'}`}>{group.label}</p>
               <div className="grid grid-cols-9 gap-0.5">
                 {group.emoji.map((emoji) => (
                   <button
                     key={emoji}
                     type="button"
                     onClick={() => onPickEmoji(emoji)}
-                    className="text-[20px] leading-none h-8 rounded-lg hover:bg-white/10 active:scale-90 transition-transform"
+                    aria-label={`Insert ${emoji}`}
+                    className={`text-[20px] leading-none h-8 rounded-lg active:scale-90 transition-transform ${
+                      isDarkMode ? 'hover:bg-white/10' : 'hover:bg-black/[0.06]'
+                    }`}
                   >
                     {emoji}
                   </button>
@@ -131,28 +157,30 @@ export const EmojiPicker: React.FC<EmojiPickerProps> = ({ onPickEmoji, onPickGif
             </div>
           ))}
           {!gifsAvailable && (
-            <p className="text-[10px] text-[#6E6E6E] px-1 pt-1 pb-0.5 text-center leading-relaxed">
+            <p className={`text-[10px] px-1 pt-1 pb-0.5 text-center leading-relaxed ${isDarkMode ? 'text-[#6E6E6E]' : 'text-slate-500'}`}>
               GIF search is off. Emoji work offline.
             </p>
           )}
         </div>
       ) : (
         <div className="px-2 pb-2 pt-1">
-          <div className="flex items-center gap-2 bg-[#1A1A1A] rounded-full px-3 py-1.5 mb-2">
-            <Search className="w-3.5 h-3.5 text-[#9A9A9A]" />
+          <div className={`flex items-center gap-2 rounded-full px-3 py-1.5 mb-2 ${isDarkMode ? 'bg-[#1A1A1A]' : 'bg-white border border-black/10'}`}>
+            <Search className={`w-3.5 h-3.5 ${isDarkMode ? 'text-[#9A9A9A]' : 'text-slate-500'}`} />
             <input
               type="text"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder="Search GIFs"
-              className="flex-1 bg-transparent text-xs text-[#F5F5F5] placeholder-[#9A9A9A] focus:outline-none"
+              className={`flex-1 bg-transparent text-xs focus-visible:ring-2 focus-visible:ring-[#0095F6] rounded ${
+                isDarkMode ? 'text-[#F5F5F5] placeholder-[#9A9A9A]' : 'text-slate-900 placeholder-slate-400'
+              }`}
             />
           </div>
 
           {isSearching && gifs.length === 0 ? (
-            <p className="text-[11px] text-[#9A9A9A] px-1 py-3">Loading GIFs…</p>
+            <p className={`text-[11px] px-1 py-3 ${isDarkMode ? 'text-[#9A9A9A]' : 'text-slate-500'}`}>Loading GIFs…</p>
           ) : gifError && gifs.length === 0 ? (
-            <p className="text-[11px] text-[#9A9A9A] px-1 py-3">{gifError}</p>
+            <p className={`text-[11px] px-1 py-3 ${isDarkMode ? 'text-[#9A9A9A]' : 'text-slate-500'}`}>{gifError}</p>
           ) : (
             <div className="grid grid-cols-3 gap-1 max-h-[150px] overflow-y-auto no-scrollbar">
               {gifs.map((gif) => (
