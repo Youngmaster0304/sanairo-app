@@ -64,17 +64,23 @@ export function peopleSearchScore(
   if (displayName.startsWith(query)) return 85;
 
   // "Rakesh Gupta 87655" matches Rakesh bhai/@rakeshgupta87655 because
-  // query words are distributed across username and display name.
+  // query words are distributed across username and display name. A joined
+  // word like "rakesh87655" is also split into letter/digit runs, so typing a
+  // username without the middle word still finds the account.
   const identity = `${username} ${displayName}`;
-  const allIdentityWords = tokens.every((token) =>
-    identity.includes(token) || compactUsername.includes(token) || compactName.includes(token)
-  );
+  const pieces = tokens.flatMap((token) => {
+    const parts = token.match(/[a-z]+|\d+/g) || [token];
+    return parts.length > 1 ? parts : [token];
+  });
+  const hasPiece = (piece: string) =>
+    identity.includes(piece) || compactUsername.includes(piece) || compactName.includes(piece);
+  const allIdentityWords = pieces.every(hasPiece);
   if (allIdentityWords) {
-    const exactTokenCoverage = tokens.reduce(
-      (score, token) => score + (identity.includes(token) ? 1 : 0),
+    const exactTokenCoverage = pieces.reduce(
+      (score, piece) => score + (identity.includes(piece) ? 1 : 0),
       0
     );
-    return 70 + (exactTokenCoverage / Math.max(1, tokens.length)) * 10;
+    return 70 + (exactTokenCoverage / Math.max(1, pieces.length)) * 10;
   }
 
   // Bio is only a fallback, and the full query must be represented there.

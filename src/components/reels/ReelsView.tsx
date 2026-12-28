@@ -1,6 +1,6 @@
 ﻿import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Heart, MessageCircle, Volume2, VolumeX, Film, Share2, Bookmark, MoreHorizontal, Plus, ArrowLeft } from 'lucide-react';
-import { useReelsPosts, useToggleLike, useToggleSave } from '../../hooks/useSupabase';
+import { Heart, MessageCircle, Volume2, VolumeX, Film, Share2, Bookmark, MoreHorizontal, Plus, ArrowLeft, Repeat2 } from 'lucide-react';
+import { useReelsPosts, useToggleLike, useToggleRepost, useToggleSave } from '../../hooks/useSupabase';
 import { Avatar } from '../ui/Avatar';
 import { BufferingOverlay, Spinner } from '../ui/Spinner';
 import { PostActionsSheet } from '../feed/PostActionsSheet';
@@ -127,6 +127,7 @@ const ReelItem: React.FC<{
 }> = ({ post, onOpenComments, muted, onToggleMute, onOpenProfile }) => {
   const like = useToggleLike();
   const toggleSave = useToggleSave();
+  const toggleRepost = useToggleRepost();
   const { showToast } = useUIStore();
   const videoRef = useRef<HTMLVideoElement>(null);
   const sectionRef = useRef<HTMLElement>(null);
@@ -243,6 +244,12 @@ const ReelItem: React.FC<{
 
       {/* Author + caption */}
       <div className="absolute inset-x-0 bottom-0 px-4 pb-7 pr-20 text-white">
+        {post.is_reposted_by_user && (
+          <div className="mb-2 inline-flex items-center gap-1.5 rounded-full bg-black/55 px-2.5 py-1 text-[10.5px] font-bold text-[#3DDC84]">
+            <Repeat2 className="h-3.5 w-3.5" />
+            Reposted by you
+          </div>
+        )}
         <div className="mb-2.5 flex items-center gap-2.5">
           <button
             type="button"
@@ -355,6 +362,32 @@ const ReelItem: React.FC<{
             <Share2 className="h-[20px] w-[20px] stroke-[1.9]" />
           </span>
           <span className="text-[10.5px] font-semibold [text-shadow:0_1px_4px_rgba(0,0,0,0.7)]">Share</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => {
+            const wasReposted = !!post.is_reposted_by_user;
+            toggleRepost.mutate(
+              { postId: post.id, isReposted: wasReposted },
+              { onError: () => showToast('Could not update repost. Try again.') }
+            );
+            showToast(wasReposted ? 'Repost removed' : 'Reposted to your followers');
+          }}
+          aria-label={post.is_reposted_by_user ? 'Undo repost' : 'Repost reel'}
+          aria-pressed={!!post.is_reposted_by_user}
+          className="flex flex-col items-center gap-1"
+        >
+          <span
+            className={`flex h-11 w-11 items-center justify-center rounded-full transition-transform active:scale-90 ${
+              post.is_reposted_by_user ? 'bg-[#3DDC84]/25 text-[#3DDC84]' : 'bg-black/50 text-white'
+            }`}
+          >
+            <Repeat2 className={`h-[22px] w-[22px] ${post.is_reposted_by_user ? 'stroke-[2.4]' : 'stroke-[1.9]'}`} />
+          </span>
+          <span className="text-[10.5px] font-semibold [text-shadow:0_1px_4px_rgba(0,0,0,0.7)]">
+            {post.is_reposted_by_user ? 'Reposted' : 'Repost'}
+          </span>
         </button>
 
         <button

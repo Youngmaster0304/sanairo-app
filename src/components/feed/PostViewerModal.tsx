@@ -8,13 +8,14 @@ import {
   MessageCircle,
   MoreHorizontal,
   Play,
+  Repeat2 as RepeatIcon,
   Share2,
   Volume2,
   VolumeX,
   X,
 } from 'lucide-react';
 import { PostWithAuthor } from '../../types';
-import { useToggleLike, useToggleSave } from '../../hooks/useSupabase';
+import { useToggleLike, useToggleRepost, useToggleSave } from '../../hooks/useSupabase';
 import { useUIStore } from '../../stores/useUIStore';
 import { sharePost } from '../../lib/share';
 import { videoPlaybackUrl, videoPosterUrl } from '../../lib/feedMedia';
@@ -129,8 +130,10 @@ const PostViewerInner: React.FC<{ post: PostWithAuthor; onOpenComments: (postId:
   const { isDarkMode, showToast, setViewerPost, setPublicProfileUsername } = useUIStore();
   const toggleLike = useToggleLike();
   const toggleSave = useToggleSave();
+  const toggleRepost = useToggleRepost();
   const [liked, setLiked] = useState(!!post.is_liked_by_user);
   const [saved, setSaved] = useState(!!post.is_saved_by_user);
+  const [reposted, setReposted] = useState(!!post.is_reposted_by_user);
   const [likeCount, setLikeCount] = useState(post.like_count || 0);
   const [actionsOpen, setActionsOpen] = useState(false);
   const [carouselIndex, setCarouselIndex] = useState(0);
@@ -208,6 +211,21 @@ const PostViewerInner: React.FC<{ post: PostWithAuthor; onOpenComments: (postId:
       }
     );
     showToast(next ? 'Saved' : 'Removed from saved');
+  };
+
+  const handleRepost = () => {
+    const next = !reposted;
+    setReposted(next);
+    toggleRepost.mutate(
+      { postId: post.id, isReposted: reposted },
+      {
+        onError: () => {
+          setReposted(!next);
+          showToast('Could not update repost. Try again.');
+        },
+      }
+    );
+    showToast(next ? 'Reposted to your followers' : 'Repost removed');
   };
 
   const handleShare = async () => {
@@ -417,6 +435,17 @@ const PostViewerInner: React.FC<{ post: PostWithAuthor; onOpenComments: (postId:
               >
                 <Share2 className="h-[24px] w-[24px] stroke-[1.7]" />
               </button>
+              <button
+                type="button"
+                onClick={handleRepost}
+                aria-label={reposted ? 'Undo repost' : 'Repost post'}
+                aria-pressed={reposted}
+                className={`ripple-host flex h-10 w-10 items-center justify-center rounded-full transition-transform active:scale-90 ${
+                  reposted ? 'text-[#3DDC84]' : ink
+                }`}
+              >
+                <RepeatIcon className={`h-[24px] w-[24px] ${reposted ? 'stroke-[2.4]' : 'stroke-[1.8]'}`} />
+              </button>
             </div>
             <button
               type="button"
@@ -432,6 +461,14 @@ const PostViewerInner: React.FC<{ post: PostWithAuthor; onOpenComments: (postId:
           </div>
 
           <div className="px-4 pb-5 pt-0.5">
+            {reposted && (
+              <p className="mb-1 flex items-center gap-1.5 text-[11px] font-semibold text-[#3DDC84]">
+                <span className="flex h-5 w-5 items-center justify-center rounded-full bg-[#3DDC84]/15">
+                  <RepeatIcon className="h-3 w-3" />
+                </span>
+                Reposted by you
+              </p>
+            )}
             <p className={`text-[13px] font-bold ${ink}`}>
               {likeCount.toLocaleString()} {likeCount === 1 ? 'like' : 'likes'}
             </p>

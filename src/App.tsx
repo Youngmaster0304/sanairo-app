@@ -20,6 +20,8 @@ import { ReelsView } from './components/reels/ReelsView';
 import { PostComposerModal } from './components/create/PostComposerModal';
 import { ProfileView } from './components/profile/ProfileView';
 import { NotificationsModal } from './components/notifications/NotificationsModal';
+import { NotificationBanner } from './components/notifications/NotificationBanner';
+import { NotificationPermissionPrompt } from './components/notifications/NotificationPermissionPrompt';
 import { MessagesModal } from './components/messages/MessagesModal';
 import { ContentWarningModal } from './components/moderation/ContentWarningModal';
 import { SuspendedScreen } from './components/moderation/SuspendedScreen';
@@ -460,9 +462,11 @@ export const App: React.FC = () => {
           </button>
         </div>
       )}
+      <NotificationBanner />
       <Toast />
       <UploadProgressBanner />
       <NotificationsModal />
+      <NotificationPermissionPrompt />
       <MessagesModal />
       <ContentWarningModal />
       <UnderReviewModal />

@@ -1,4 +1,5 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useId, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { X, Camera, Image as ImageIcon, Send, Sparkles, LayoutTemplate, LayoutGrid } from 'lucide-react';
 import { useAuthStore } from '../../stores/useAuthStore';
 import { useCreateStory } from '../../hooks/useSupabase';
@@ -84,6 +85,28 @@ export const StoryComposer: React.FC<StoryComposerProps> = ({ open, onClose }) =
   // Same synchronous guard as the post composer: rapid taps must not create
   // several identical stories.
   const shareLock = useRef(false);
+  const overlayId = useId();
+  const closeRef = useRef<() => void>(() => {});
+  const registerOverlay = useUIStore((s) => s.registerOverlay);
+  const unregisterOverlay = useUIStore((s) => s.unregisterOverlay);
+
+  // Hardware back / Escape closes the composer. It is rendered in a portal at
+  // document.body (see below), so it must register itself for back handling.
+  useEffect(() => {
+    if (!open) return;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    registerOverlay(overlayId, () => closeRef.current());
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') closeRef.current();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      unregisterOverlay(overlayId);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [open, overlayId, registerOverlay, unregisterOverlay]);
 
   if (!open) return null;
 
@@ -103,6 +126,7 @@ export const StoryComposer: React.FC<StoryComposerProps> = ({ open, onClose }) =
     reset();
     onClose();
   };
+  closeRef.current = close;
 
   const applyFile = (next: File) => {
     setMedia({ file: next, url: URL.createObjectURL(next), kind: next.type.startsWith('video/') ? 'video' : 'image' });
@@ -254,8 +278,16 @@ export const StoryComposer: React.FC<StoryComposerProps> = ({ open, onClose }) =
     { id: 'collage', label: 'Collage', icon: LayoutGrid, disabled: false, action: () => collageInputRef.current?.click() },
   ];
 
-  return (
-    <div className="fixed inset-0 z-[110] flex flex-col bg-[#0D0D0D] animate-fade-in lg:inset-y-6 lg:left-1/2 lg:right-auto lg:w-[440px] lg:-translate-x-1/2 lg:overflow-hidden lg:rounded-2xl lg:border lg:border-white/10 lg:shadow-2xl">
+  // Portal to <body>: rendered inside the feed's animated <main>, a fixed
+  // overlay is trapped in that stacking context and paints *behind* the app
+  // header and bottom navigation (hiding the story tray).
+  return createPortal(
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label="New Story"
+      className="fixed inset-0 z-[130] flex flex-col bg-[#0D0D0D] animate-fade-in lg:inset-y-6 lg:left-1/2 lg:right-auto lg:w-[440px] lg:-translate-x-1/2 lg:overflow-hidden lg:rounded-2xl lg:border lg:border-white/10 lg:shadow-2xl"
+    >
       <input ref={fileInputRef} type="file" accept="image/*,video/*" onChange={handlePick} className="hidden" />
       <input
         ref={collageInputRef}
@@ -418,6 +450,7 @@ export const StoryComposer: React.FC<StoryComposerProps> = ({ open, onClose }) =
           );
         })}
       </div>
-    </div>
+    </div>,
+    document.body
   );
 };

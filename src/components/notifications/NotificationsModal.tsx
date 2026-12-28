@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Check, Heart, MessageCircle, UserPlus, Users, X } from 'lucide-react';
+import { Check, Film, Heart, Image as ImageIcon, MessageCircle, Repeat2, UserPlus, Users, X } from 'lucide-react';
 import { BottomSheetModal } from '../ui/BottomSheetModal';
 import { ListSkeleton } from '../ui/Skeletons';
 import { useUIStore } from '../../stores/useUIStore';
@@ -12,59 +12,16 @@ import {
   useRespondFollowRequest,
 } from '../../hooks/useSupabase';
 import { timeAgo } from '../../lib/time';
+import { describeNotification, NotificationRecord } from '../../lib/notificationText';
 
 type Group = 'social' | 'community';
 
 const GROUP_TYPES: Record<Group, string[]> = {
-  social: ['like', 'comment_like', 'comment', 'message', 'follow', 'follow_request'],
+  social: ['like', 'comment_like', 'comment', 'message', 'follow', 'follow_request', 'repost', 'new_post', 'post_live'],
   community: ['event_reminder', 'community_invite', 'course_update'],
 };
 
-interface NotificationRow {
-  id: string;
-  type: string | null;
-  payload: Record<string, string> | null;
-  read: boolean | null;
-  created_at: string;
-}
-
-/** Human title/body derived from the trigger-built payload */
-function describe(n: NotificationRow): { title: string; body: string } {
-  const p = n.payload || {};
-  switch (n.type) {
-    case 'follow':
-      return { title: `${p.follower_username || 'Someone'} started following you`, body: 'Say hi and welcome them to your circle.' };
-    case 'follow_request':
-      return { title: `${p.requester_username || 'Someone'} requested to follow you`, body: 'Your account is private. Accept to let them see your posts.' };
-    case 'like':
-      return { title: `${p.liker_username || 'Someone'} liked your post`, body: p.post_id ? 'Tap to open the post.' : '' };
-    case 'comment_like':
-      return {
-        title: `${p.liker_username || 'Someone'} liked your comment`,
-        body: p.comment_body ? `“${p.comment_body}” — tap to open the post.` : p.post_id ? 'Tap to open the post.' : '',
-      };
-    case 'comment':
-      return {
-        title: `${p.commenter_username || 'Someone'} commented on your post`,
-        body: p.comment_body ? `“${p.comment_body}” — tap to open the post.` : p.post_id ? 'Tap to open the post.' : '',
-      };
-    case 'message':
-      return {
-        title: `${p.sender_username || 'Someone'} sent you a message`,
-        body: p.body ? `“${p.body}” — tap to open the chat.` : 'Tap to open the chat.',
-      };
-    case 'habit_nudge':
-      return { title: p.title || 'Mindful Break Nudge 🌿', body: p.body || 'Time for a quick reset — pause and breathe.' };
-    case 'event_reminder':
-      return { title: p.title || 'Event reminder', body: p.body || 'Starting soon — see you there!' };
-    case 'community_invite':
-      return { title: p.title || 'Community invite', body: p.body || 'You have a new community waiting for you.' };
-    case 'course_update':
-      return { title: p.title || 'Course update', body: p.body || 'New lessons are available.' };
-    default:
-      return { title: p.title || 'Sanairo', body: p.body || '' };
-  }
-}
+type NotificationRow = NotificationRecord;
 
 export const NotificationsModal: React.FC = () => {
   const {
@@ -94,7 +51,14 @@ export const NotificationsModal: React.FC = () => {
     if (!n.read) markRead.mutate(n.id);
     const p = n.payload || {};
 
-    if (n.type === 'like' || n.type === 'comment_like' || n.type === 'comment') {
+    if (
+      n.type === 'like' ||
+      n.type === 'comment_like' ||
+      n.type === 'comment' ||
+      n.type === 'repost' ||
+      n.type === 'new_post' ||
+      n.type === 'post_live'
+    ) {
       const postId = p.post_id;
       if (!postId) {
         showToast('That post is no longer available.');
@@ -137,6 +101,11 @@ export const NotificationsModal: React.FC = () => {
   const typeIcon = (n: NotificationRow) => {
     if (n.type === 'message') return <MessageCircle className="h-4 w-4" />;
     if (n.type === 'follow' || n.type === 'follow_request') return <UserPlus className="h-4 w-4" />;
+    if (n.type === 'comment') return <MessageCircle className="h-4 w-4" />;
+    if (n.type === 'repost') return <Repeat2 className="h-4 w-4" />;
+    if (n.type === 'new_post' || n.type === 'post_live') {
+      return n.payload?.media_type === 'video' ? <Film className="h-4 w-4" /> : <ImageIcon className="h-4 w-4" />;
+    }
     return <Heart className="h-4 w-4 fill-current" />;
   };
 
@@ -191,7 +160,7 @@ export const NotificationsModal: React.FC = () => {
           )}
 
           {visible.map((n) => {
-            const { title, body } = describe(n);
+            const { title, body } = describeNotification(n);
             const unread = !n.read;
             // Show Accept/Decline only while the request is still pending; once
             // accepted or declined the buttons disappear everywhere.

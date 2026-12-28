@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Heart, MessageCircle, Share2, Bookmark, MoreHorizontal, Play, Volume2, VolumeX, Repeat2 as RepeatIcon } from 'lucide-react';
 import { PostWithAuthor } from '../../types';
-import { useStories, useToggleLike, useToggleSave } from '../../hooks/useSupabase';
+import { useStories, useToggleLike, useToggleRepost, useToggleSave } from '../../hooks/useSupabase';
 import { useUIStore } from '../../stores/useUIStore';
 import { timeAgo } from '../../lib/time';
 import { sharePost } from '../../lib/share';
@@ -24,6 +24,7 @@ let feedSoundOn = false;
 const PostCardComponent: React.FC<PostCardProps> = ({ post, onOpenComments }) => {
   const toggleLike = useToggleLike();
   const toggleSave = useToggleSave();
+  const toggleRepost = useToggleRepost();
   const { isDarkMode, showToast, sharedPostId, setPublicProfileUsername, setActiveTab, setReelFocusPostId, setStoryAuthorId, setViewerPost } = useUIStore();
   const { data: allStories = [] } = useStories();
   const authorHasStory = allStories.some((s) => s.author_id === post.author_id);
@@ -60,6 +61,15 @@ const PostCardComponent: React.FC<PostCardProps> = ({ post, onOpenComments }) =>
 
   const handleLike = () => {
     toggleLike.mutate({ postId: post.id, isLiked: !!post.is_liked_by_user });
+  };
+
+  const handleRepost = () => {
+    const wasReposted = !!post.is_reposted_by_user;
+    toggleRepost.mutate(
+      { postId: post.id, isReposted: wasReposted },
+      { onError: () => showToast('Could not update repost. Try again.') }
+    );
+    showToast(wasReposted ? 'Repost removed' : 'Reposted to your followers');
   };
 
   // Pointer-based taps: real finger taps drift a few px and become scrolls,
@@ -195,12 +205,16 @@ const PostCardComponent: React.FC<PostCardProps> = ({ post, onOpenComments }) =>
       // keeps the feed smooth when a user has scrolled through dozens of posts.
       style={{ contentVisibility: 'auto', containIntrinsicSize: 'auto 640px' }}
     >
-      {post.reposted_by && (
-        <div className={`flex items-center gap-1.5 px-4 pt-3 text-[11px] font-semibold ${soft}`}>
-          <span className="flex h-5 w-5 items-center justify-center rounded-full bg-[#0095F6]/12 text-[#4DAFFF]">
+      {(post.is_reposted_by_user || post.reposted_by) && (
+        <div className={`flex items-center gap-1.5 px-4 pt-3 text-[11px] font-semibold ${post.is_reposted_by_user ? 'text-[#3DDC84]' : soft}`}>
+          <span className={`flex h-5 w-5 items-center justify-center rounded-full ${post.is_reposted_by_user ? 'bg-[#3DDC84]/15 text-[#3DDC84]' : 'bg-[#0095F6]/12 text-[#4DAFFF]'}`}>
             <RepeatIcon className="h-3 w-3" />
           </span>
-          Reposted by {post.reposted_by.username}
+          {post.is_reposted_by_user
+            ? post.reposted_by
+              ? `Reposted by you and @${post.reposted_by.username}`
+              : 'Reposted by you'
+            : `Reposted by @${post.reposted_by!.username}`}
         </div>
       )}
 
@@ -443,6 +457,18 @@ const PostCardComponent: React.FC<PostCardProps> = ({ post, onOpenComments }) =>
             className={`ripple-host flex h-10 w-10 items-center justify-center rounded-full transition-all duration-150 hover:bg-[#0095F6]/10 hover:text-[#4DAFFF] active:scale-90 ${ink}`}
           >
             <Share2 className="h-[24px] w-[24px] stroke-[1.7]" />
+          </button>
+
+          <button
+            type="button"
+            onClick={handleRepost}
+            aria-label={post.is_reposted_by_user ? 'Undo repost' : 'Repost post'}
+            aria-pressed={!!post.is_reposted_by_user}
+            className={`ripple-host flex h-10 w-10 items-center justify-center rounded-full transition-all duration-150 hover:bg-[#3DDC84]/10 active:scale-90 ${
+              post.is_reposted_by_user ? 'text-[#3DDC84]' : ink
+            }`}
+          >
+            <RepeatIcon className={`h-[24px] w-[24px] ${post.is_reposted_by_user ? 'stroke-[2.4]' : 'stroke-[1.8]'}`} />
           </button>
         </div>
 

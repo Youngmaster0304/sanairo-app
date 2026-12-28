@@ -14,7 +14,6 @@ import {
 import { useUIStore } from '../../stores/useUIStore';
 import { useAuthStore } from '../../stores/useAuthStore';
 import { TabType } from '../../types';
-import logoUrl from '../../assets/sanairo_updated_logo.jpeg';
 
 /**
  * Wide-screen navigation, Instagram-style: a narrow icon rail that reveals its
@@ -91,9 +90,14 @@ export const DesktopSidebar: React.FC = () => {
             aria-hidden="true"
             className="absolute inset-0 rounded-[11px] bg-[#0095F6]/40 blur-md"
           />
-          <img src={logoUrl} alt="" className="relative h-9 w-9 rounded-[11px] object-cover ring-1 ring-white/15" />
+          <span
+            aria-hidden="true"
+            className={`relative flex h-9 w-9 items-center justify-center rounded-[11px] font-serif text-[13px] font-bold italic ${isDarkMode ? 'bg-[#F5F5F5] text-[#0A0A0B]' : 'bg-[#111111] text-white'}`}
+          >
+            S
+          </span>
         </div>
-        <span className={`ml-3 hidden font-serif text-2xl font-bold italic group-hover:inline ${ink}`}>Sanairo</span>
+        <span className={`ml-3 hidden font-serif text-2xl font-bold italic tracking-[0.01em] group-hover:inline ${ink}`}>SANAIRO</span>
       </button>
 
       <nav className="flex flex-col gap-1.5">

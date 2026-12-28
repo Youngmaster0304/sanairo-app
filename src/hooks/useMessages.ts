@@ -219,6 +219,9 @@ export function usePeopleDirectory(search: string) {
     // Cached directory, filtered on the client (same matching as Explore).
     queryKey: ['dm-directory', userId],
     enabled: !!userId,
+    staleTime: 0,
+    refetchOnMount: 'always',
+    refetchOnWindowFocus: true,
     queryFn: async (): Promise<Profile[]> => {
       const pageSize = 500;
       let pageFrom = 0;
@@ -240,6 +243,6 @@ export function usePeopleDirectory(search: string) {
       return allProfiles;
     },
     select: (rows) => rankPeopleResults(rows, q),
-    staleTime: 15_000,
+    gcTime: 60_000,
   });
 }

@@ -3,7 +3,6 @@ import { Heart, MessageCircle } from 'lucide-react';
 import { useNotifications } from '../../hooks/useSupabase';
 import { useUnreadMessageCount } from '../../hooks/useMessages';
 import { useUIStore } from '../../stores/useUIStore';
-import logoUrl from '../../assets/sanairo_updated_logo.jpeg';
 
 export const Header: React.FC = () => {
   const { setNotificationsOpen, setMessagesOpen, isDarkMode, activeTab } = useUIStore();
@@ -45,17 +44,10 @@ export const Header: React.FC = () => {
         {/* Spacer balances the two action buttons so the wordmark stays centred */}
         <div className="w-[88px] lg:hidden" />
 
-        {/* Brand wordmark */}
-        <div className="flex flex-1 items-center justify-center gap-2 lg:hidden">
-          <img
-            src={logoUrl}
-            alt=""
-            className={`h-8 w-8 rounded-lg object-cover ring-1 ${
-              isDarkMode ? 'ring-white/10' : 'ring-black/10'
-            }`}
-          />
-          <h1 className={`font-serif text-[27px] font-bold italic leading-none tracking-tight ${ink}`}>
-            Sanairo
+        {/* Brand wordmark — capitalised text only, no small logo */}
+        <div className="flex flex-1 items-center justify-center lg:hidden">
+          <h1 className={`font-serif text-[26px] font-bold italic leading-none tracking-[0.01em] ${ink}`}>
+            SANAIRO
           </h1>
         </div>
 

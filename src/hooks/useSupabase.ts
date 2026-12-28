@@ -205,7 +205,7 @@ export function useReelsPosts() {
 
       // One parallel round trip: reels candidates + everything that filters them.
       const empty = Promise.resolve({ data: null as any[] | null });
-      const [followsRes, postsRes, hiddenRes, savesRes, blocksRes, mutesRes] = await Promise.all([
+      const [followsRes, postsRes, hiddenRes, savesRes, blocksRes, mutesRes, repostsRes] = await Promise.all([
         user
           ? supabase.from('follows').select('following_id').eq('follower_id', user.id)
           : empty,
@@ -220,6 +220,7 @@ export function useReelsPosts() {
         user ? supabase.from('post_saves').select('post_id').eq('user_id', user.id) : empty,
         user ? supabase.from('user_blocks').select('blocked_id').eq('blocker_id', user.id) : empty,
         user ? supabase.from('user_mutes').select('muted_id').eq('muter_id', user.id) : empty,
+        user ? supabase.from('post_reposts').select('post_id').eq('user_id', user.id) : empty,
       ]);
 
       const followedIds = new Set(
@@ -230,6 +231,7 @@ export function useReelsPosts() {
 
       const hiddenIds = new Set(((hiddenRes.data || []) as { post_id: string }[]).map((r) => r.post_id));
       const savedIds = new Set(((savesRes.data || []) as { post_id: string }[]).map((r) => r.post_id));
+      const repostedIds = new Set(((repostsRes.data || []) as { post_id: string }[]).map((r) => r.post_id));
       const blockedIds = new Set(((blocksRes.data || []) as { blocked_id: string }[]).map((r) => r.blocked_id));
       const mutedIds = new Set(((mutesRes.data || []) as { muted_id: string }[]).map((r) => r.muted_id));
 
@@ -266,6 +268,7 @@ export function useReelsPosts() {
         } as Profile),
         is_liked_by_user: likedIds.has(post.id),
         is_saved_by_user: savedIds.has(post.id),
+        is_reposted_by_user: repostedIds.has(post.id),
         media_items: mediaItemsMap.get(post.id),
       }));
 
@@ -291,10 +294,29 @@ function patchPostInCaches(
   postId: string,
   patch: (post: PostWithAuthor) => PostWithAuthor
 ) {
-  for (const key of [['posts', 'feed'], ['posts', 'reels'], ['posts', 'saved'], ['saved-posts']]) {
-    queryClient.setQueryData(key, (old: PostWithAuthor[] | undefined) =>
-      old?.map((p) => (p.id === postId ? patch(p) : p))
-    );
+  const apply = (old: PostWithAuthor[] | undefined) =>
+    Array.isArray(old) ? old.map((p) => (p.id === postId ? patch(p) : p)) : old;
+  queryClient.setQueriesData<PostWithAuthor[]>({ queryKey: ['posts'] }, apply);
+  queryClient.setQueriesData<PostWithAuthor[]>({ queryKey: ['saved-posts'] }, apply);
+}
+
+type PostQuerySnapshot = [readonly unknown[], PostWithAuthor[] | undefined][];
+
+/** Remember every post list (feed, reels, profile, saved…) for rollback. */
+function snapshotPostCaches(queryClient: ReturnType<typeof useQueryClient>): PostQuerySnapshot {
+  return [
+    ...queryClient.getQueriesData<PostWithAuthor[]>({ queryKey: ['posts'] }),
+    ...queryClient.getQueriesData<PostWithAuthor[]>({ queryKey: ['saved-posts'] }),
+  ];
+}
+
+function restorePostCaches(
+  queryClient: ReturnType<typeof useQueryClient>,
+  snapshot: PostQuerySnapshot | undefined
+) {
+  if (!snapshot) return;
+  for (const [key, data] of snapshot) {
+    if (data !== undefined) queryClient.setQueryData(key, data);
   }
 }
 
@@ -353,9 +375,14 @@ export function useToggleRepost() {
         if (error) throw error;
       }
     },
-    onMutate: async ({ postId, isReposted }) => {
-      await queryClient.cancelQueries({ queryKey: ['posts'] });
+    onMutate: ({ postId, isReposted }) => {
+      void queryClient.cancelQueries({ queryKey: ['posts'] });
+      const snapshot = snapshotPostCaches(queryClient);
       patchPostInCaches(queryClient, postId, (p) => ({ ...p, is_reposted_by_user: !isReposted }));
+      return { snapshot };
+    },
+    onError: (_err, _vars, context) => {
+      restorePostCaches(queryClient, context?.snapshot);
     },
     onSettled: () => {
       queryClient.invalidateQueries({ queryKey: ['posts'] });
@@ -764,24 +791,22 @@ export function useToggleLike() {
         if (error) throw error;
       }
     },
-    onMutate: async ({ postId, isLiked }) => {
-      await queryClient.cancelQueries({ queryKey: ['posts'] });
-      const previous = queryClient.getQueryData(['posts', 'feed']);
+    onMutate: ({ postId, isLiked }) => {
+      // Optimistic across every screen that shows the post (feed, reels,
+      // viewer, profile). Patch first so the heart responds on the same frame;
+      // cancel any in-flight refetch that could overwrite it a moment later.
+      void queryClient.cancelQueries({ queryKey: ['posts'] });
+      const snapshot = snapshotPostCaches(queryClient);
+      patchPostInCaches(queryClient, postId, (p) => ({
+        ...p,
+        is_liked_by_user: !isLiked,
+        like_count: Math.max(0, (p.like_count || 0) + (isLiked ? -1 : 1)),
+      }));
 
-      queryClient.setQueryData(['posts', 'feed'], (old: PostWithAuthor[] | undefined) =>
-        old?.map(p =>
-          p.id === postId
-            ? { ...p, is_liked_by_user: !isLiked, like_count: p.like_count + (isLiked ? -1 : 1) }
-            : p
-        )
-      );
-
-      return { previous };
+      return { snapshot };
     },
     onError: (_err, _vars, context) => {
-      if (context?.previous) {
-        queryClient.setQueryData(['posts', 'feed'], context.previous);
-      }
+      restorePostCaches(queryClient, context?.snapshot);
     },
     onSettled: () => {
       queryClient.invalidateQueries({ queryKey: ['posts'] });
@@ -2113,7 +2138,9 @@ export function useNotifications() {
   }, [userId, queryClient]);
 
   return useQuery({
-    queryKey: ['notifications'],
+    // Scoped by user so another account's cached rows never flash on switch.
+    queryKey: ['notifications', userId],
+    enabled: !!userId,
     queryFn: async () => {
       const { data: { user } } = await supabase.auth.getUser();
       if (!user) return [];
@@ -2378,6 +2405,13 @@ export function useProfileSearch(search: string) {
       const byId = new Map(rows.map((row) => [row.profile.id, row]));
       return ranked.map((profile) => byId.get(profile.id)!).filter(Boolean);
     },
-    staleTime: 15_000,
+    // New accounts must be discoverable right away. Keep the directory fresh
+    // whenever Explore/People is opened, focused or searched instead of
+    // serving a stale list captured before the other person signed up.
+    staleTime: 0,
+    gcTime: 60_000,
+    refetchOnMount: 'always',
+    refetchOnWindowFocus: true,
+    refetchOnReconnect: true,
   });
 }
