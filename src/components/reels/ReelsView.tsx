@@ -1,5 +1,5 @@
 ﻿import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Heart, MessageCircle, Volume2, VolumeX, Film, Share2, Bookmark, MoreHorizontal, Plus, ArrowLeft, Repeat2 } from 'lucide-react';
+import { Heart, MessageCircle, Volume2, VolumeX, Film, Share2, Bookmark, MoreHorizontal, Plus, ArrowLeft, Repeat2, Play, Pause } from 'lucide-react';
 import { useReelsPosts, useToggleLike, useToggleRepost, useToggleSave } from '../../hooks/useSupabase';
 import { Avatar } from '../ui/Avatar';
 import { BufferingOverlay, Spinner } from '../ui/Spinner';
@@ -141,23 +141,14 @@ const ReelItem: React.FC<{
   const [buffering, setBuffering] = useState(true);
   const [captionExpanded, setCaptionExpanded] = useState(false);
   const [showHeartPop, setShowHeartPop] = useState(false);
-  const [seekBarVisible, setSeekBarVisible] = useState(false);
   const [videoCurrentTime, setVideoCurrentTime] = useState(0);
   const [videoDuration, setVideoDuration] = useState(0);
+  const [isPlaying, setIsPlaying] = useState(false);
   const lastTapRef = useRef(0);
   const tapTimerRef = useRef<number | undefined>(undefined);
   const heartTimerRef = useRef<number | undefined>(undefined);
-  const seekControlsTimerRef = useRef<number | undefined>(undefined);
-  const isSeekingRef = useRef(false);
   const pointerDownRef = useRef<{ x: number; y: number } | null>(null);
   const isVideo = post.media_type === 'video';
-
-  const revealSeekBar = () => {
-    setSeekBarVisible(true);
-    window.clearTimeout(seekControlsTimerRef.current);
-    if (isSeekingRef.current) return;
-    seekControlsTimerRef.current = window.setTimeout(() => setSeekBarVisible(false), 3500);
-  };
 
   const seekTo = (time: number) => {
     const video = videoRef.current;
@@ -172,7 +163,18 @@ const ReelItem: React.FC<{
     if (Number.isFinite(video.duration)) setVideoDuration(video.duration);
   };
 
-  // Double tap on the reel likes it; a single tap toggles sound. Handlers live
+  const toggleReelPlayback = () => {
+    const video = videoRef.current;
+    if (!video) return;
+    if (video.paused) {
+      void video.play().catch(() => showToast('Could not play this reel'));
+    } else {
+      video.pause();
+    }
+  };
+
+  // Double tap on the reel likes it; a single tap toggles playback. The
+  // speaker button controls sound separately. Handlers live
   // on the section itself (no overlay), so every button on the reel stays
   // clickable. Taps that start on a control are ignored here.
   const isInteractiveTarget = (target: EventTarget | null) =>
@@ -195,7 +197,6 @@ const ReelItem: React.FC<{
     if (!start) return;
     if (isInteractiveTarget(e.target)) return;
     if (Math.hypot(e.clientX - start.x, e.clientY - start.y) > 14) return;
-    revealSeekBar();
     const now = Date.now();
     if (now - lastTapRef.current < 350) {
       window.clearTimeout(tapTimerRef.current);
@@ -209,14 +210,13 @@ const ReelItem: React.FC<{
     lastTapRef.current = now;
     window.clearTimeout(tapTimerRef.current);
     // Wait briefly for a possible second tap before treating it as a single.
-    tapTimerRef.current = window.setTimeout(() => onToggleMute(), 260);
+    tapTimerRef.current = window.setTimeout(toggleReelPlayback, 260);
   };
 
   useEffect(
     () => () => {
       window.clearTimeout(tapTimerRef.current);
       window.clearTimeout(heartTimerRef.current);
-      window.clearTimeout(seekControlsTimerRef.current);
     },
     []
   );
@@ -288,7 +288,11 @@ const ReelItem: React.FC<{
             onDurationChange={(event) => syncVideoTime(event.currentTarget)}
             onTimeUpdate={(event) => syncVideoTime(event.currentTarget)}
             onSeeked={(event) => syncVideoTime(event.currentTarget)}
-            onPlaying={() => setBuffering(false)}
+            onPlaying={() => {
+              setBuffering(false);
+              setIsPlaying(true);
+            }}
+            onPause={() => setIsPlaying(false)}
             onWaiting={() => setBuffering(true)}
             onCanPlay={() => setBuffering(false)}
             onError={() => setBuffering(false)}
@@ -334,18 +338,27 @@ const ReelItem: React.FC<{
             <div className="pointer-events-none absolute inset-x-0 bottom-[36%] flex justify-center">
               <span className="flex items-center gap-1.5 rounded-full bg-black/55 px-3.5 py-2 text-xs font-semibold text-white">
                 <VolumeX className="h-4 w-4" />
-                Tap for sound
+                Tap the speaker to unmute
               </span>
             </div>
           )}
         </>
       )}
 
-      {isVideo && seekBarVisible && (
+      {isVideo && (
         <div
-          className="absolute inset-x-4 bottom-3 z-30 flex items-center gap-2 rounded-full bg-black/55 px-3 py-1.5 text-[10px] font-medium tabular-nums text-white shadow-lg"
+          role="group"
           aria-label="Reel playback controls"
+          className="absolute inset-x-4 bottom-3 z-30 flex items-center gap-2 rounded-full bg-black/55 px-3 py-1.5 text-[10px] font-medium tabular-nums text-white shadow-lg"
         >
+          <button
+            type="button"
+            onClick={toggleReelPlayback}
+            aria-label={isPlaying ? 'Pause reel' : 'Play reel'}
+            className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-white transition-colors hover:bg-white/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-white"
+          >
+            {isPlaying ? <Pause className="h-4 w-4 fill-current" /> : <Play className="h-4 w-4 fill-current" />}
+          </button>
           <span aria-hidden="true">{formatMediaTime(videoCurrentTime)}</span>
           <input
             type="range"
@@ -357,29 +370,14 @@ const ReelItem: React.FC<{
             aria-label="Seek reel"
             aria-valuetext={`${formatMediaTime(videoCurrentTime)} of ${formatMediaTime(videoDuration)}`}
             className="h-5 min-w-0 flex-1 cursor-pointer accent-white disabled:cursor-not-allowed disabled:opacity-50"
-            onPointerDown={() => {
-              isSeekingRef.current = true;
-              revealSeekBar();
-            }}
-            onPointerUp={() => {
-              isSeekingRef.current = false;
-              revealSeekBar();
-            }}
-            onPointerCancel={() => {
-              isSeekingRef.current = false;
-              revealSeekBar();
-            }}
-            onChange={(event) => {
-              revealSeekBar();
-              seekTo(Number(event.currentTarget.value));
-            }}
+            onChange={(event) => seekTo(Number(event.currentTarget.value))}
           />
           <span aria-hidden="true">{formatMediaTime(videoDuration)}</span>
         </div>
       )}
 
       {/* Author + caption */}
-      <div className="absolute inset-x-0 bottom-0 px-4 pb-7 pr-20 text-white">
+      <div className={`absolute inset-x-0 bottom-0 px-4 ${isVideo ? 'pb-14' : 'pb-7'} pr-20 text-white`}>
         {post.is_reposted_by_user && (
           <div className="mb-2 inline-flex items-center gap-1.5 rounded-full bg-black/55 px-2.5 py-1 text-[10.5px] font-bold text-[#3DDC84]">
             <Repeat2 className="h-3.5 w-3.5" />
