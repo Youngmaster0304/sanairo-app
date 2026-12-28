@@ -19,7 +19,7 @@ export const FIELD_GROUPS: { label: string; fields: string[] }[] = [
   { label: 'Learning & Mind', fields: ['Learning', 'Books', 'Productivity', 'Mindfulness', 'Psychology', 'Languages', 'Study Techniques'] },
   { label: 'Creative', fields: ['Design', 'Music', 'Film & Video', 'Photography', 'Writing', 'Art', 'Content Creation'] },
   { label: 'Lifestyle', fields: ['Health & Fitness', 'Nutrition', 'Travel', 'Food & Cooking', 'Sports', 'Fashion'] },
-  { label: 'Community', fields: ['Community', 'Events & Meetups', 'Social Impact', 'Gaming', 'Memes & Fun'] },
+  { label: 'Community', fields: ['Community', 'Events & Meetups', 'Social Impact'] },
 ];
 
 export const MAX_INTERESTS = 12;

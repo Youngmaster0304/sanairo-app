@@ -32,6 +32,10 @@ const PostCardComponent: React.FC<PostCardProps> = ({ post, onOpenComments }) =>
   const [showHeartPop, setShowHeartPop] = useState(false);
   const lastTapRef = useRef(0);
   const pointerDownRef = useRef<{ x: number; y: number } | null>(null);
+  // Timestamp of the last real pointer tap handled above. The browser's
+  // synthetic click that follows is ignored, so a double tap likes the post
+  // instead of opening the viewer; keyboard/scripted .click() still works.
+  const pointerHandledAtRef = useRef(0);
   const [mediaFailed, setMediaFailed] = useState(false);
   const [isMuted, setIsMuted] = useState(() => !feedSoundOn);
   const [isPlaying, setIsPlaying] = useState(false);
@@ -87,6 +91,7 @@ const PostCardComponent: React.FC<PostCardProps> = ({ post, onOpenComments }) =>
     const moved = Math.hypot(e.clientX - start.x, e.clientY - start.y);
     if (moved > 14) return;
     if ((e.target as HTMLElement).closest('button')) return;
+    pointerHandledAtRef.current = performance.now();
     const now = Date.now();
     if (now - lastTapRef.current < 350) {
       // Double tap: like (and cancel any pending single-tap action)
@@ -101,7 +106,10 @@ const PostCardComponent: React.FC<PostCardProps> = ({ post, onOpenComments }) =>
     if (isVideo) {
       handleVideoTap();
     } else {
-      setViewerPost(post);
+      // Wait briefly for a possible second tap before opening the viewer, so
+      // double-tap-to-like works on photos as well as videos.
+      window.clearTimeout(navTimerRef.current);
+      navTimerRef.current = window.setTimeout(() => setViewerPost(post), 300);
     }
   };
 
@@ -231,7 +239,7 @@ const PostCardComponent: React.FC<PostCardProps> = ({ post, onOpenComments }) =>
         >
           <div
             className={`relative shrink-0 rounded-full p-[2px] transition-transform duration-200 group-active/author:scale-95 ${
-              authorHasStory ? 'story-ring' : isDarkMode ? 'bg-white/[0.12]' : 'bg-slate-200'
+              isDarkMode ? 'bg-white/[0.12]' : 'bg-slate-200'
             }`}
           >
             <div className={`rounded-full p-[2px] ${isDarkMode ? 'bg-[#0A0A0B]' : 'bg-white'}`}>
@@ -274,6 +282,8 @@ const PostCardComponent: React.FC<PostCardProps> = ({ post, onOpenComments }) =>
           onClick={(e) => {
             if (isVideo) return;
             if ((e.target as HTMLElement).closest('button')) return;
+            // Ignore the click synthesized right after a handled pointer tap.
+            if (performance.now() - pointerHandledAtRef.current < 600) return;
             setViewerPost(post);
           }}
           className="relative left-1/2 aspect-[4/5] w-screen max-w-[100vw] -translate-x-1/2 cursor-pointer touch-pan-y select-none overflow-hidden bg-black lg:left-auto lg:w-full lg:translate-x-0"
