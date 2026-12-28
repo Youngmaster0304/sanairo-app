@@ -229,20 +229,11 @@ const PostCardComponent: React.FC<PostCardProps> = ({ post, onOpenComments }) =>
           aria-label={`View ${post.author.username}'s profile`}
           className="ripple-host group/author flex min-w-0 items-center gap-3 rounded-full py-0.5 pr-3 text-left"
         >
-          <div
-            className={`relative shrink-0 rounded-full p-[2px] transition-transform duration-200 group-active/author:scale-95 ${
-              authorHasStory ? 'story-ring' : isDarkMode ? 'bg-white/[0.12]' : 'bg-slate-200'
-            }`}
-          >
-            <div className={`rounded-full p-[2px] ${isDarkMode ? 'bg-[#0A0A0B]' : 'bg-white'}`}>
-              <div className={`h-[42px] w-[42px] overflow-hidden rounded-full ${isDarkMode ? 'bg-[#171C27]' : 'bg-slate-100'}`}>
-                {/* Shared Avatar falls back to the initial when a Google-hosted
-                    photo fails in the Android WebView, so a broken image never
-                    shows as raw alt text in the feed header. */}
-                <Avatar src={post.author.avatar_url} alt={post.author.username} size="md" />
-              </div>
-            </div>
-          </div>
+          <span className="shrink-0 rounded-full transition-transform duration-200 group-active/author:scale-95">
+            {/* Keep the full circular photo visible on feed cards. Story rings
+                belong in the Story tray, not around every post avatar. */}
+            <Avatar src={post.author.avatar_url} alt={post.author.username} size="md" />
+          </span>
           <div className="flex min-w-0 flex-col justify-center gap-1">
             <span className={`truncate text-[14px] font-bold leading-none tracking-[-0.01em] ${ink}`}>
               {post.author.username}

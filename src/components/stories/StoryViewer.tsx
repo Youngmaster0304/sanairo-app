@@ -1,5 +1,5 @@
 import React, { useEffect, useId, useRef, useState } from 'react';
-import { X, ChevronLeft, ChevronRight, MoreHorizontal, Pencil, Trash2, Heart, MessageCircle, Send } from 'lucide-react';
+import { X, ChevronLeft, ChevronRight, MoreHorizontal, Pencil, Trash2, Heart, MessageCircle, Send, Pause } from 'lucide-react';
 import { useSendMessage, useStartConversation } from '../../hooks/useMessages';
 import { useAuthStore } from '../../stores/useAuthStore';
 import { useUIStore } from '../../stores/useUIStore';
@@ -20,12 +20,14 @@ const IMAGE_DURATION_MS = 5000;
 /**
  * Fullscreen story player. Images advance on a timer (with the tap-anywhere
  * progress bar), videos advance when playback ends. Tapping the right third
- * goes forward, the left third goes back.
+ * goes forward, the left third goes back, and pressing and holding pauses until
+ * the pointer is released.
  */
 export const StoryViewer: React.FC<StoryViewerProps> = ({ stories, onClose }) => {
   const [index, setIndex] = useState(0);
   const [progress, setProgress] = useState(0);
   const [buffering, setBuffering] = useState(true);
+  const [isPaused, setIsPaused] = useState(false);
   const [optionsOpen, setOptionsOpen] = useState(false);
   const [optionsView, setOptionsView] = useState<'menu' | 'edit' | 'delete'>('menu');
   const [captionDraft, setCaptionDraft] = useState('');
@@ -34,6 +36,10 @@ export const StoryViewer: React.FC<StoryViewerProps> = ({ stories, onClose }) =>
   const updateCaption = useUpdateStoryCaption();
   const deleteStory = useDeleteStory();
   const timerRef = useRef<number | null>(null);
+  const holdTimerRef = useRef<number | null>(null);
+  const imageElapsedRef = useRef(0);
+  const pausedFromHoldRef = useRef(false);
+  const suppressTapRef = useRef(false);
   const videoRef = useRef<HTMLVideoElement>(null);
 
   const current = stories[index];
@@ -48,6 +54,52 @@ export const StoryViewer: React.FC<StoryViewerProps> = ({ stories, onClose }) =>
       window.clearInterval(timerRef.current);
       timerRef.current = null;
     }
+  };
+
+  const handleStoryPointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
+    const target = event.target;
+    if (
+      target instanceof Element &&
+      target.closest('button:not([aria-label="Previous story"]):not([aria-label="Next story"]), input, textarea, select, [role="dialog"]')
+    ) {
+      return;
+    }
+
+    window.clearTimeout(holdTimerRef.current ?? undefined);
+    suppressTapRef.current = false;
+    holdTimerRef.current = window.setTimeout(() => {
+      holdTimerRef.current = null;
+      pausedFromHoldRef.current = true;
+      suppressTapRef.current = true;
+      setIsPaused(true);
+    }, 180);
+  };
+
+  const handleStoryPointerUp = () => {
+    window.clearTimeout(holdTimerRef.current ?? undefined);
+    holdTimerRef.current = null;
+    if (pausedFromHoldRef.current) {
+      pausedFromHoldRef.current = false;
+      setIsPaused(false);
+    }
+  };
+
+  const handleStoryPointerCancel = () => {
+    window.clearTimeout(holdTimerRef.current ?? undefined);
+    holdTimerRef.current = null;
+    if (pausedFromHoldRef.current) {
+      pausedFromHoldRef.current = false;
+      setIsPaused(false);
+    }
+    suppressTapRef.current = false;
+  };
+
+  const handleStoryTap = (navigate: () => void) => {
+    if (suppressTapRef.current) {
+      suppressTapRef.current = false;
+      return;
+    }
+    navigate();
   };
 
   const goNext = () => {
@@ -71,29 +123,40 @@ export const StoryViewer: React.FC<StoryViewerProps> = ({ stories, onClose }) =>
   };
 
   useEffect(() => {
-    if (!current) return;
+    imageElapsedRef.current = 0;
     setProgress(0);
+    setIsPaused(false);
+    if (current?.media_type === 'video' && videoRef.current) {
+      videoRef.current.currentTime = 0;
+    }
+  }, [current?.id]);
+
+  useEffect(() => {
+    if (!current) return;
 
     if (current.media_type === 'video') {
-      // Video drives its own progress; just make sure it starts.
       const el = videoRef.current;
-      if (el) {
-        el.currentTime = 0;
-        void el.play().catch(() => {});
-      }
+      if (!el) return;
+      if (isPaused) el.pause();
+      else if (el.paused) void el.play().catch(() => {});
       return;
     }
 
-    const startedAt = Date.now();
+    if (isPaused) {
+      clearTimer();
+      return;
+    }
+
     timerRef.current = window.setInterval(() => {
-      const pct = Math.min(100, ((Date.now() - startedAt) / IMAGE_DURATION_MS) * 100);
+      imageElapsedRef.current = Math.min(IMAGE_DURATION_MS, imageElapsedRef.current + 50);
+      const pct = (imageElapsedRef.current / IMAGE_DURATION_MS) * 100;
       setProgress(pct);
       if (pct >= 100) goNext();
     }, 50);
 
     return clearTimer;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [index, current?.id]);
+  }, [index, current?.id, isPaused]);
 
   // Reset the viewer when it is opened for a different author.
   useEffect(() => {
@@ -101,7 +164,13 @@ export const StoryViewer: React.FC<StoryViewerProps> = ({ stories, onClose }) =>
     setProgress(0);
   }, [stories[0]?.author_id]);
 
-  useEffect(() => clearTimer, []);
+  useEffect(
+    () => () => {
+      clearTimer();
+      window.clearTimeout(holdTimerRef.current ?? undefined);
+    },
+    []
+  );
 
   const overlayId = useId();
   const registerOverlay = useUIStore((s) => s.registerOverlay);
@@ -186,7 +255,12 @@ export const StoryViewer: React.FC<StoryViewerProps> = ({ stories, onClose }) =>
 
   return (
     <div className="fixed inset-0 z-[120] animate-fade-in bg-black">
-      <div className="relative mx-auto h-full w-full lg:max-w-[440px]">
+      <div
+        className="relative mx-auto h-full w-full lg:max-w-[440px]"
+        onPointerDown={handleStoryPointerDown}
+        onPointerUp={handleStoryPointerUp}
+        onPointerCancel={handleStoryPointerCancel}
+      >
         {/* Media (full-bleed) */}
         {current.media_type === 'video' ? (
           <>
@@ -197,6 +271,12 @@ export const StoryViewer: React.FC<StoryViewerProps> = ({ stories, onClose }) =>
               playsInline
               autoPlay
               onEnded={goNext}
+              onTimeUpdate={(event) => {
+                const video = event.currentTarget;
+                if (Number.isFinite(video.duration) && video.duration > 0) {
+                  setProgress((video.currentTime / video.duration) * 100);
+                }
+              }}
               onLoadedData={() => setBuffering(false)}
               onPlaying={() => setBuffering(false)}
               onWaiting={() => setBuffering(true)}
@@ -220,16 +300,24 @@ export const StoryViewer: React.FC<StoryViewerProps> = ({ stories, onClose }) =>
         {/* Tap zones */}
         <button
           type="button"
-          onClick={goPrev}
+          onClick={() => handleStoryTap(goPrev)}
           aria-label="Previous story"
           className="absolute bottom-0 left-0 top-0 z-10 w-1/3"
         />
         <button
           type="button"
-          onClick={goNext}
+          onClick={() => handleStoryTap(goNext)}
           aria-label="Next story"
           className="absolute bottom-0 right-0 top-0 z-10 w-1/3"
         />
+
+        {isPaused && (
+          <div className="pointer-events-none absolute inset-0 z-[25] flex items-center justify-center">
+            <span className="flex h-14 w-14 items-center justify-center rounded-full bg-black/45 text-white">
+              <Pause className="h-7 w-7 fill-current" />
+            </span>
+          </div>
+        )}
 
         {/* Readability gradients */}
         <div className="pointer-events-none absolute inset-x-0 top-0 h-28 bg-gradient-to-b from-black/60 to-transparent" />

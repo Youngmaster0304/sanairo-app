@@ -10,6 +10,12 @@ import { PostWithAuthor } from '../../types';
 import { timeAgo } from '../../lib/time';
 import { videoPlaybackUrl, videoPosterUrl } from '../../lib/feedMedia';
 
+const formatMediaTime = (seconds: number) => {
+  if (!Number.isFinite(seconds) || seconds < 0) return '0:00';
+  const total = Math.floor(seconds);
+  return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}`;
+};
+
 interface ReelsViewProps {
   onOpenComments: (postId: string) => void;
 }
@@ -135,11 +141,36 @@ const ReelItem: React.FC<{
   const [buffering, setBuffering] = useState(true);
   const [captionExpanded, setCaptionExpanded] = useState(false);
   const [showHeartPop, setShowHeartPop] = useState(false);
+  const [seekBarVisible, setSeekBarVisible] = useState(false);
+  const [videoCurrentTime, setVideoCurrentTime] = useState(0);
+  const [videoDuration, setVideoDuration] = useState(0);
   const lastTapRef = useRef(0);
   const tapTimerRef = useRef<number | undefined>(undefined);
   const heartTimerRef = useRef<number | undefined>(undefined);
+  const seekControlsTimerRef = useRef<number | undefined>(undefined);
+  const isSeekingRef = useRef(false);
   const pointerDownRef = useRef<{ x: number; y: number } | null>(null);
   const isVideo = post.media_type === 'video';
+
+  const revealSeekBar = () => {
+    setSeekBarVisible(true);
+    window.clearTimeout(seekControlsTimerRef.current);
+    if (isSeekingRef.current) return;
+    seekControlsTimerRef.current = window.setTimeout(() => setSeekBarVisible(false), 3500);
+  };
+
+  const seekTo = (time: number) => {
+    const video = videoRef.current;
+    if (!video || !Number.isFinite(video.duration)) return;
+    const nextTime = Math.min(Math.max(time, 0), video.duration);
+    video.currentTime = nextTime;
+    setVideoCurrentTime(nextTime);
+  };
+
+  const syncVideoTime = (video: HTMLVideoElement) => {
+    setVideoCurrentTime(video.currentTime || 0);
+    if (Number.isFinite(video.duration)) setVideoDuration(video.duration);
+  };
 
   // Double tap on the reel likes it; a single tap toggles sound. Handlers live
   // on the section itself (no overlay), so every button on the reel stays
@@ -151,6 +182,8 @@ const ReelItem: React.FC<{
   const handleReelPointerDown = (e: React.PointerEvent<HTMLElement>) => {
     if (isInteractiveTarget(e.target)) {
       pointerDownRef.current = null;
+      window.clearTimeout(tapTimerRef.current);
+      lastTapRef.current = 0;
       return;
     }
     pointerDownRef.current = { x: e.clientX, y: e.clientY };
@@ -162,6 +195,7 @@ const ReelItem: React.FC<{
     if (!start) return;
     if (isInteractiveTarget(e.target)) return;
     if (Math.hypot(e.clientX - start.x, e.clientY - start.y) > 14) return;
+    revealSeekBar();
     const now = Date.now();
     if (now - lastTapRef.current < 350) {
       window.clearTimeout(tapTimerRef.current);
@@ -182,6 +216,7 @@ const ReelItem: React.FC<{
     () => () => {
       window.clearTimeout(tapTimerRef.current);
       window.clearTimeout(heartTimerRef.current);
+      window.clearTimeout(seekControlsTimerRef.current);
     },
     []
   );
@@ -249,6 +284,10 @@ const ReelItem: React.FC<{
             loop
             muted={muted}
             playsInline
+            onLoadedMetadata={(event) => syncVideoTime(event.currentTarget)}
+            onDurationChange={(event) => syncVideoTime(event.currentTarget)}
+            onTimeUpdate={(event) => syncVideoTime(event.currentTarget)}
+            onSeeked={(event) => syncVideoTime(event.currentTarget)}
             onPlaying={() => setBuffering(false)}
             onWaiting={() => setBuffering(true)}
             onCanPlay={() => setBuffering(false)}
@@ -300,6 +339,43 @@ const ReelItem: React.FC<{
             </div>
           )}
         </>
+      )}
+
+      {isVideo && seekBarVisible && (
+        <div
+          className="absolute inset-x-4 bottom-3 z-30 flex items-center gap-2 rounded-full bg-black/55 px-3 py-1.5 text-[10px] font-medium tabular-nums text-white shadow-lg"
+          aria-label="Reel playback controls"
+        >
+          <span aria-hidden="true">{formatMediaTime(videoCurrentTime)}</span>
+          <input
+            type="range"
+            min={0}
+            max={videoDuration || 1}
+            step={0.1}
+            value={videoDuration > 0 ? Math.min(videoCurrentTime, videoDuration) : 0}
+            disabled={videoDuration <= 0}
+            aria-label="Seek reel"
+            aria-valuetext={`${formatMediaTime(videoCurrentTime)} of ${formatMediaTime(videoDuration)}`}
+            className="h-5 min-w-0 flex-1 cursor-pointer accent-white disabled:cursor-not-allowed disabled:opacity-50"
+            onPointerDown={() => {
+              isSeekingRef.current = true;
+              revealSeekBar();
+            }}
+            onPointerUp={() => {
+              isSeekingRef.current = false;
+              revealSeekBar();
+            }}
+            onPointerCancel={() => {
+              isSeekingRef.current = false;
+              revealSeekBar();
+            }}
+            onChange={(event) => {
+              revealSeekBar();
+              seekTo(Number(event.currentTarget.value));
+            }}
+          />
+          <span aria-hidden="true">{formatMediaTime(videoDuration)}</span>
+        </div>
       )}
 
       {/* Author + caption */}

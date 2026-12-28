@@ -19,9 +19,9 @@ interface AuthorBucket {
 /**
  * Instagram-style story ring above the feed.
  *
- * "Your story" is always first (with a + badge); each other author that has a
- * live (< 24h) story gets a gradient ring. Tapping a ring plays that author's
- * stories full screen.
+ * "Your story" is always first (with a + badge); each other author with an
+ * unseen live story gets a thin blue ring. Fully viewed authors use a neutral
+ * ring. Tapping a ring plays that author's stories full screen.
  */
 export const StoryRow: React.FC = () => {
   const { data: stories = [] } = useStories();
@@ -120,7 +120,7 @@ export const StoryRow: React.FC = () => {
                   type="button"
                   onClick={() => openStory(bucket)}
                   aria-label={bucket.isMe ? 'Your story' : `${bucket.username}'s story`}
-                  className={`block rounded-full p-[2.5px] transition-transform duration-200 active:scale-95 ${
+                  className={`block rounded-full p-[2px] transition-transform duration-200 active:scale-95 ${
                     hasStories && hasUnseenStories
                       ? 'story-ring'
                       : isDarkMode
@@ -132,7 +132,7 @@ export const StoryRow: React.FC = () => {
                           : 'bg-slate-200'
                   }`}
                 >
-                  <div className={`rounded-full p-[2px] ${isDarkMode ? 'bg-[#0A0C13]' : 'bg-[#F5F7FB]'}`}>
+                  <div className={`rounded-full p-0 ${isDarkMode ? 'bg-[#0A0C13]' : 'bg-[#F5F7FB]'}`}>
                     <div
                       className={`h-[62px] w-[62px] overflow-hidden rounded-full ${
                         isDarkMode ? 'bg-[#161B26]' : 'bg-slate-100'
