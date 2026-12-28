@@ -7,6 +7,7 @@ import { useDeleteStory, useUpdateStoryCaption } from '../../hooks/useSupabase';
 import { videoPlaybackUrl } from '../../lib/feedMedia';
 import { Story } from '../../../lib/types';
 import { timeAgo } from '../../lib/time';
+import { markStoryViewed } from '../../lib/storyViews';
 import { BufferingOverlay } from '../ui/Spinner';
 
 interface StoryViewerProps {
@@ -36,6 +37,11 @@ export const StoryViewer: React.FC<StoryViewerProps> = ({ stories, onClose }) =>
   const videoRef = useRef<HTMLVideoElement>(null);
 
   const current = stories[index];
+
+  useEffect(() => {
+    if (!me?.id || !current || current.author_id === me.id) return;
+    markStoryViewed(me.id, current.id);
+  }, [me?.id, current?.id, current?.author_id]);
 
   const clearTimer = () => {
     if (timerRef.current !== null) {

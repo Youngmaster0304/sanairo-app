@@ -1,10 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools">
 
     <!-- Camera photo capture + in-app video recording for posts -->
     <uses-permission android:name="android.permission.CAMERA" />
     <!-- Notifications (Android 13+): new posts, likes, comments and reposts -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Notification delivery is inexact; the app must not request the special
+         Alarms & reminders access used only by exact scheduled alarms. -->
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" tools:node="remove" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
     <!-- No broad media-read permissions: photos/videos are picked through the

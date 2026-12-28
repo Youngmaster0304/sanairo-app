@@ -63,6 +63,10 @@ export async function deliverNotification(title: string, body: string): Promise<
             id: nativeNotificationId,
             title,
             body,
+            // These are best-effort foreground activity alerts, not alarms or
+            // reminders. Inexact delivery avoids Android's special exact-alarm
+            // settings screen while still allowing normal notification delivery.
+            isExactNotification: false,
             schedule: { at: new Date(Date.now() + 250) },
           },
         ],

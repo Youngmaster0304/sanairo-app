@@ -1,10 +1,11 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Plus } from 'lucide-react';
 import { useStories } from '../../hooks/useSupabase';
 import { useAuthStore } from '../../stores/useAuthStore';
 import { useUIStore } from '../../stores/useUIStore';
 import { Story } from '../../../lib/types';
 import { StoryComposer } from './StoryComposer';
+import { getViewedStoryIds, subscribeToStoryViews } from '../../lib/storyViews';
 
 interface AuthorBucket {
   key: string;
@@ -28,6 +29,26 @@ export const StoryRow: React.FC = () => {
   const isDarkMode = useUIStore((s) => s.isDarkMode);
   const setStoryAuthorId = useUIStore((s) => s.setStoryAuthorId);
   const [isComposerOpen, setComposerOpen] = useState(false);
+  const [viewedStoryIds, setViewedStoryIds] = useState<Set<string>>(() =>
+    getViewedStoryIds(currentUser?.id || '')
+  );
+
+  useEffect(() => {
+    if (!currentUser?.id) {
+      setViewedStoryIds(new Set());
+      return;
+    }
+
+    const viewerId = currentUser.id;
+    setViewedStoryIds(getViewedStoryIds(viewerId));
+    return subscribeToStoryViews(viewerId, (storyId) => {
+      if (!storyId) {
+        setViewedStoryIds(getViewedStoryIds(viewerId));
+        return;
+      }
+      setViewedStoryIds((previous) => new Set(previous).add(storyId));
+    });
+  }, [currentUser?.id]);
 
   const buckets = useMemo<AuthorBucket[]>(() => {
     const map = new Map<string, AuthorBucket>();
@@ -88,6 +109,8 @@ export const StoryRow: React.FC = () => {
       <div className="no-scrollbar flex items-start gap-4 overflow-x-auto px-4 pb-3 pt-3">
         {buckets.map((bucket) => {
           const hasStories = bucket.stories.length > 0;
+          const hasUnseenStories =
+            bucket.isMe || bucket.stories.some((story) => !viewedStoryIds.has(story.id));
           const latest = bucket.stories[bucket.stories.length - 1];
 
           return (
@@ -98,11 +121,15 @@ export const StoryRow: React.FC = () => {
                   onClick={() => openStory(bucket)}
                   aria-label={bucket.isMe ? 'Your story' : `${bucket.username}'s story`}
                   className={`block rounded-full p-[2.5px] transition-transform duration-200 active:scale-95 ${
-                    hasStories
+                    hasStories && hasUnseenStories
                       ? 'story-ring'
                       : isDarkMode
-                        ? 'bg-white/[0.12]'
-                        : 'bg-slate-200'
+                        ? hasStories
+                          ? 'bg-white/35'
+                          : 'bg-white/[0.12]'
+                        : hasStories
+                          ? 'bg-slate-400'
+                          : 'bg-slate-200'
                   }`}
                 >
                   <div className={`rounded-full p-[2px] ${isDarkMode ? 'bg-[#0A0C13]' : 'bg-[#F5F7FB]'}`}>

@@ -379,7 +379,7 @@ const ReelItem: React.FC<{
       </div>
 
       {/* Actions */}
-      <div className="absolute bottom-24 right-3 flex flex-col items-center gap-3.5 text-white">
+      <div className="absolute bottom-20 right-4 flex flex-col items-center gap-3.5 text-white">
         <button
           type="button"
           onClick={() => like.mutate({ postId: post.id, isLiked: !!post.is_liked_by_user })}
