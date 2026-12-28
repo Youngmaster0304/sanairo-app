@@ -116,7 +116,6 @@ Deployed locally with `supabase start`; for hosted: `supabase functions deploy <
 | `moderate-post` | Content moderation hook | Service role |
 | `notify-dispatch` | Notification dispatch | Service role |
 | `habit-engine` | Focus stats, nudge record/respond (30-min dedupe) | User JWT (scoped to caller) |
-| `send-sms-msg91` | Send SMS Hook → MSG91 OTP delivery | Webhook (Standard Webhooks signature) |
 | `subscription-webhook` | Razorpay/Stripe webhook (HMAC verification, idempotency) | None (webhook) |
 | `r2-upload-url` | Mints 5-min SigV4 presigned PUT URLs for Cloudflare R2 | User JWT |
 | `cloudinary-sign` | Mints SHA-1 upload signatures for Cloudinary | User JWT |
@@ -259,7 +258,7 @@ Tables: `profiles`, `posts`, `comments`, `likes`, `follows`, `feed_cache`, `focu
 | Piece | Where |
 |---|---|
 | Database + Auth + Storage | Supabase project `kmytntswmrctsxqwlscx` (ap-southeast-1) |
-| Edge Functions | 8 functions, same project (`feed-rank`, `habit-engine`, `cloudinary-sign`, `r2-upload-url`, `moderate-post`, `notify-dispatch`, `subscription-webhook`, `send-sms-msg91`) |
+| Edge Functions | 7 functions, same project (`feed-rank`, `habit-engine`, `cloudinary-sign`, `r2-upload-url`, `moderate-post`, `notify-dispatch`, `subscription-webhook`) |
 | Web app | GitHub Pages — **https://youngmaster0304.github.io/sanairo/** (built from `gh-pages` branch, `--base=/sanairo/`) |
 | Android APK | `npm run android:sync:prod` → `android/app/build/outputs/apk/debug/app-debug.apk` |
 
@@ -275,16 +274,15 @@ npx vite build --base=/sanairo/
 
 ## Verification status
 
-Tested end-to-end against **production** (`kmytntswmrctsxqwlscx`, repointed 2026-12-08 — `20/20` checks passed; earlier `24/24`, `7/7` on `gisnyjwrxpiqhrcnryqn`, same suites). Phone verified via test OTP. Earlier `24/24` suite results:
+Tested end-to-end against **production** (`kmytntswmrctsxqwlscx`, repointed 2026-12-08 — `20/20` checks passed; earlier `24/24`, `7/7` on `gisnyjwrxpiqhrcnryqn`, same suites). Earlier `24/24` suite results:
 
 - ✅ **Auth** — admin create → login → profile trigger → profile update
 - ✅ **Feed** — post → `feed-rank` edge function returns it → like (count=1) → comment (count=1)
 - ✅ **Social** — follow → notifications (`like`, `comment`, `follow`) fanned out
 - ✅ **Focus** — `habit-engine` stats; focus session persistence; weekly chart
 - ✅ **Storage** — `post-media` upload 200, cross-user write 400/403, anon insert 401
-- ✅ **Project repoint (2026-12-08)** — production backend `kmytntswmrctsxqwlscx`; `post-media` `FOR ALL` RLS re-applied; phone-aware + Google-metadata-aware `handle_new_user`; `send-sms-msg91` deployed (`verify_jwt=false`); repo env `.env.production` / `.env.androidprod` + Pages + APK repointed. Regression `20/20`.
-- ✅ **Phone OTP** — Supabase test number + fixed code → `signInWithOtp` + `verifyOtp` → session + auto profile; **app phone-number + code screens** on live Pages verified; `external_phone_enabled`, `sms_otp_length=6`, `sms_otp_exp=60`, `sms_max_frequency=5`; **test OTP removed + test users deleted**. Real SMS pending MSG91 keys.
-- ✅ **Send SMS Hook (MSG91)** — Standard Webhooks **signature verified** (valid accepted, invalid → 401); payload extraction; phone normalization; MSG91 `/api/v5/otp` request construction; error mapping. Pending real `MSG91_AUTH_KEY` + `MSG91_TEMPLATE_ID`.
+- ✅ **Project repoint (2026-12-08)** — production backend `kmytntswmrctsxqwlscx`; `post-media` `FOR ALL` RLS re-applied; Google-metadata-aware `handle_new_user`; repo env `.env.production` / `.env.androidprod` + Pages + APK repointed. Regression `20/20`.
+- ✅ **Phone sign-in** — removed from the app in v1.8.9 (email/password + Google only); frontend code and SMS hook parked locally for a later release. Server-side phone provider + SMS hook disabled.
 - ✅ **Google** — app button + `signInWithOAuth('google')` + `redirectTo` → `{origin}{BASE_URL}` (`/sanairo/`); server `site_url` + allowlist; currently blocked only by `Unsupported provider: provider is not enabled`. Pending Google `client_id`/`secret`.
 - ✅ **Cloudinary (production, 2026-12-07 / re-verified 2026-12-08 on kmytntswmrctsxqwlscx)** — real app upload from the composer; chain **signed → unsigned preset → Supabase** verified; `cloudinary-sign` `configured=true`, signed upload to `sanairo/post-media`, `cloudinary-sign`-503 → unsigned `sanairo/posts` → Supabase paths all work; post + Cloudinary asset + test data cleaned up.
 - ✅ **Catalogs** — courses, communities, events readable
@@ -295,7 +293,7 @@ Tested end-to-end against **production** (`kmytntswmrctsxqwlscx`, repointed 2026
 
 Local stack results (earlier): signup/login/session restore, R2 signing E2E, Cloudinary signing E2E (signature independently recomputed), habit nudge, demo accounts.
 
-Manual steps remaining: Google OAuth client id/secret, MSG91 auth key + approved template, Android Google deep-link setup, release signing.
+Manual steps remaining: Google OAuth client id/secret, Android Google deep-link setup, release signing.
 
 ---
 
@@ -304,8 +302,8 @@ Manual steps remaining: Google OAuth client id/secret, MSG91 auth key + approved
 | Item | Status |
 |---|---|
 | Google sign-in | App + `site_url`/allowlist ready on kmytntswmrctsxqwlscx; **waiting on Google OAuth `client_id` + `client_secret`** to set `external_google`. Google Cloud redirect URI: `https://kmytntswmrctsxqwlscx.supabase.co/auth/v1/callback`. Android also needs an Android OAuth client + matching `external_google_additional_client_ids`. Native flow scaffolded (Capacitor Browser + `appUrlOpen`, PKCE exchange, `com.sanairo.app://auth-callback`, manifest `singleTask` + `VIEW/BROWSABLE` intent filter); **not runtime-tested** until provider keys exist |
-| Phone auth | **Enabled + app implemented + verified via Supabase test OTP.** `external_phone_enabled`, Send SMS Hook → `send-sms-msg91` (MSG91); waiting on **MSG91 `MSG91_AUTH_KEY` + `MSG91_TEMPLATE_ID`**; hook secret `SEND_SMS_HOOK_SECRET` generated + saved server-side. Template must contain `##OTP##`; in India register `senderId`, `dltTemplateId`, and an approved DLT template. Supabase `sms_otp_length=6` passed as MSG91 `otp_length`. |
-| Supabase auth URL config | **Set** on kmytntswmrctsxqwlscx: Site URL → Pages URL, allowlist incl. `/sanairo/`, localhost, Capacitor schemes. **Email confirmation is still ON**; the project rejects `@sanairo.dev`. SMS/Google/Phone configured separately |
+| Phone auth | **Removed in v1.8.9.** App uses email/password + Google only. The frontend phone flow and `send-sms-msg91` function are parked in a local folder outside the repo for a later release. Server-side phone provider and Send SMS Hook are disabled; `MSG91_AUTH_KEY` + `MSG91_TEMPLATE_ID` are still unset. |
+| Supabase auth URL config | **Set** on kmytntswmrctsxqwlscx: Site URL → Pages URL, allowlist incl. `/sanairo/`, localhost, Capacitor schemes. **Email confirmation is still ON**; the project rejects `@sanairo.dev`. Google configured separately |
 | Cloudinary secrets (hosted) | **`CLOUDINARY_CLOUD_NAME` + `CLOUDINARY_API_KEY` + `CLOUDINARY_API_SECRET` set on kmytntswmrctsxqwlscx; signed uploads verified in production** (cloud `wh7rjm86`, folder `sanairo/post-media`, signature + upload + cleanup). Restricted unsigned preset (`sanairo_posts_u` / `sanairo_avatars_u`) + Supabase remain as fallbacks |
 | Release AAB | Needs your Android signing keystore |
 | Payments | UI intentionally hidden at launch (no live payment flow without a real provider) |

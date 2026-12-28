@@ -4,12 +4,10 @@ import { useUIStore } from '../../stores/useUIStore';
 import {
   Eye,
   EyeOff,
-  Smartphone,
   Mail,
   Lock,
   User,
   AtSign,
-  Phone,
   KeyRound,
   ArrowRight,
   ArrowLeft,
@@ -23,20 +21,6 @@ import {
   USERNAME_MAX,
 } from '../../lib/username';
 import { isUsernameAvailable } from '../../hooks/useSupabase';
-
-type Mode = 'email' | 'phone';
-
-/** Normalize to E.164-ish; prefer +91 for bare Indian numbers */
-function normalizePhoneInput(raw: string): string {
-  let p = raw.replace(/[\s()-]/g, '');
-  if (p.startsWith('+')) return p;
-  if (/^\d{10}$/.test(p)) return '+91' + p;              // bare 10-digit → India
-  if (/^91\d{10}$/.test(p)) return '+' + p;               // India with country code
-  if (/^0\d{10}$/.test(p)) return '+91' + p.slice(1);     // India leading 0
-  if (/^1\d{10}$/.test(p)) return '+' + p;                // NANP with country code
-  if (/^\d{11,15}$/.test(p)) return '+' + p;              // other country-code-prefixed
-  return p;
-}
 
 /** Clean, flat first impression: wordmark, one quiet line, one card. */
 const AuthFrame: React.FC<{ children: React.ReactNode; footerNote?: string }> = ({ children, footerNote }) => {
@@ -116,46 +100,9 @@ const GoogleButton: React.FC<{ onClick: () => void; disabled: boolean; dark: boo
   </div>
 );
 
-const ModeToggle: React.FC<{ mode: Mode; onChange: (mode: Mode) => void; dark: boolean }> = ({ mode, onChange, dark }) => (
-  <div
-    className={`mb-5 grid grid-cols-2 gap-1 rounded-xl p-1 ${dark ? 'bg-[#1C1C1F]' : 'bg-[#EFEFEF]'}`}
-    role="tablist"
-    aria-label="Sign-in method"
-  >
-    {([
-      { id: 'email' as Mode, label: 'Email', icon: <Mail className="h-3.5 w-3.5" /> },
-      { id: 'phone' as Mode, label: 'Phone', icon: <Smartphone className="h-3.5 w-3.5" /> },
-    ]).map((option) => {
-      const active = mode === option.id;
-      return (
-        <button
-          key={option.id}
-          type="button"
-          role="tab"
-          aria-selected={active}
-          onClick={() => onChange(option.id)}
-          className={`flex items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-[12.5px] font-semibold transition-colors ${
-            active
-              ? dark
-                ? 'bg-[#2A2A2E] text-white'
-                : 'bg-white text-[#111111]'
-              : dark
-                ? 'text-[#A8A8A8] hover:text-white'
-                : 'text-slate-500 hover:text-slate-800'
-          }`}
-        >
-          {option.icon}
-          {option.label}
-        </button>
-      );
-    })}
-  </div>
-);
-
 export const AuthScreens: React.FC = () => {
   const isDarkMode = useUIStore((s) => s.isDarkMode);
   const [isLogin, setIsLogin] = useState(true);
-  const [mode, setMode] = useState<Mode>('email');
   const [showPassword, setShowPassword] = useState(false);
   const [resetMode, setResetMode] = useState<'none' | 'request' | 'sent'>('none');
   const [resetEmail, setResetEmail] = useState('');
@@ -163,8 +110,6 @@ export const AuthScreens: React.FC = () => {
     login,
     signUp,
     loginWithGoogle,
-    sendPhoneOtp,
-    verifyPhoneOtp,
     requestPasswordReset,
     isLoading,
     error,
@@ -177,10 +122,6 @@ export const AuthScreens: React.FC = () => {
   const [username, setUsername] = useState('');
   const [usernameEdited, setUsernameEdited] = useState(false);
   const [localError, setLocalError] = useState<string | null>(null);
-
-  const [phone, setPhone] = useState('');
-  const [otp, setOtp] = useState('');
-  const [phoneStep, setPhoneStep] = useState<'number' | 'code'>('number');
 
   const ink = isDarkMode ? 'text-[#F5F5F5]' : 'text-[#111111]';
   const soft = isDarkMode ? 'text-[#A8A8A8]' : 'text-slate-500';
@@ -227,22 +168,6 @@ export const AuthScreens: React.FC = () => {
     await signUp(email, password, handle, name.trim() || handle);
   };
 
-  const handlePhoneStart = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const e164 = normalizePhoneInput(phone);
-    const ok = await sendPhoneOtp(e164);
-    if (ok) {
-      setPhone(e164);
-      setOtp('');
-      setPhoneStep('code');
-    }
-  };
-
-  const handlePhoneVerify = async (e: React.FormEvent) => {
-    e.preventDefault();
-    await verifyPhoneOtp(phone, otp.trim());
-  };
-
   const handleGoogle = async () => {
     await loginWithGoogle();
   };
@@ -262,13 +187,6 @@ export const AuthScreens: React.FC = () => {
     e.preventDefault();
     const ok = await requestPasswordReset(resetEmail.trim());
     if (ok) setResetMode('sent');
-  };
-
-  const switchMode = (next: Mode) => {
-    setMode(next);
-    clearError();
-    setLocalError(null);
-    setPhoneStep('number');
   };
 
   const authToggle = (
@@ -367,232 +285,134 @@ export const AuthScreens: React.FC = () => {
 
   return (
     <AuthFrame footerNote="Your account is protected with secure sign-in.">
-      {mode === 'email' ? (
-        <>
-          <div className="mb-4">
-            <h2 className={`text-[22px] font-bold tracking-tight ${ink}`}>
-              {isLogin ? 'Log in' : 'Create your account'}
-            </h2>
-            <p className={`mt-1 text-[13px] ${soft}`}>
-              {isLogin ? 'Welcome back. Pick up where you left off.' : 'A calmer place to share and grow.'}
+
+      <div className="mb-4">
+        <h2 className={`text-[22px] font-bold tracking-tight ${ink}`}>
+          {isLogin ? 'Log in' : 'Create your account'}
+        </h2>
+        <p className={`mt-1 text-[13px] ${soft}`}>
+          {isLogin ? 'Welcome back. Pick up where you left off.' : 'A calmer place to share and grow.'}
+        </p>
+      </div>
+
+      <form onSubmit={handleSubmit} className="space-y-4">
+        {!isLogin && (
+          <div>
+            <label htmlFor="auth-name" className={labelCls}>Full name</label>
+            <div className="relative">
+              <User className={iconCls} />
+              <input
+                id="auth-name"
+                type="text"
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                className={`${fieldCls} pl-10`}
+                placeholder="Rakesh Gupta"
+                autoComplete="name"
+                required
+              />
+            </div>
+          </div>
+        )}
+
+        {!isLogin && (
+          <div>
+            <label htmlFor="auth-username" className={labelCls}>Username</label>
+            <div className="relative">
+              <AtSign className={iconCls} />
+              <input
+                id="auth-username"
+                type="text"
+                value={username}
+                onChange={(e) => {
+                  setUsernameEdited(true);
+                  setUsername(normalizeUsername(e.target.value).slice(0, USERNAME_MAX));
+                  setLocalError(null);
+                }}
+                maxLength={USERNAME_MAX}
+                className={`${fieldCls} pl-10`}
+                placeholder="yourname"
+                autoComplete="username"
+                autoCapitalize="none"
+                spellCheck={false}
+                required
+              />
+            </div>
+            <p className={`mt-1.5 text-[11.5px] leading-snug ${soft}`}>
+              This is your @handle. You can change it anytime in Edit profile.
             </p>
           </div>
-          <ModeToggle mode={mode} onChange={switchMode} dark={isDarkMode} />
+        )}
 
-          <form onSubmit={handleSubmit} className="space-y-4">
-            {!isLogin && (
-              <div>
-                <label htmlFor="auth-name" className={labelCls}>Full name</label>
-                <div className="relative">
-                  <User className={iconCls} />
-                  <input
-                    id="auth-name"
-                    type="text"
-                    value={name}
-                    onChange={(e) => setName(e.target.value)}
-                    className={`${fieldCls} pl-10`}
-                    placeholder="Rakesh Gupta"
-                    autoComplete="name"
-                    required
-                  />
-                </div>
-              </div>
-            )}
+        <div>
+          <label htmlFor="auth-email" className={labelCls}>Email</label>
+          <div className="relative">
+            <Mail className={iconCls} />
+            <input
+              id="auth-email"
+              type="email"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              className={`${fieldCls} pl-10`}
+              placeholder="you@example.com"
+              autoComplete="email"
+              required
+            />
+          </div>
+        </div>
 
-            {!isLogin && (
-              <div>
-                <label htmlFor="auth-username" className={labelCls}>Username</label>
-                <div className="relative">
-                  <AtSign className={iconCls} />
-                  <input
-                    id="auth-username"
-                    type="text"
-                    value={username}
-                    onChange={(e) => {
-                      setUsernameEdited(true);
-                      setUsername(normalizeUsername(e.target.value).slice(0, USERNAME_MAX));
-                      setLocalError(null);
-                    }}
-                    maxLength={USERNAME_MAX}
-                    className={`${fieldCls} pl-10`}
-                    placeholder="yourname"
-                    autoComplete="username"
-                    autoCapitalize="none"
-                    spellCheck={false}
-                    required
-                  />
-                </div>
-                <p className={`mt-1.5 text-[11.5px] leading-snug ${soft}`}>
-                  This is your @handle. You can change it anytime in Edit profile.
-                </p>
-              </div>
-            )}
-
-            <div>
-              <label htmlFor="auth-email" className={labelCls}>Email</label>
-              <div className="relative">
-                <Mail className={iconCls} />
-                <input
-                  id="auth-email"
-                  type="email"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  className={`${fieldCls} pl-10`}
-                  placeholder="you@example.com"
-                  autoComplete="email"
-                  required
-                />
-              </div>
-            </div>
-
-            <div>
-              <label htmlFor="auth-password" className={labelCls}>Password</label>
-              <div className="relative">
-                <Lock className={iconCls} />
-                <input
-                  id="auth-password"
-                  type={showPassword ? 'text' : 'password'}
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  className={`${fieldCls} pl-10 pr-12`}
-                  placeholder="••••••••"
-                  autoComplete={isLogin ? 'current-password' : 'new-password'}
-                  required
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowPassword(!showPassword)}
-                  aria-label={showPassword ? 'Hide password' : 'Show password'}
-                  className={`absolute right-2.5 top-1/2 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-full transition-colors ${
-                    isDarkMode ? 'text-[#A8A8A8] hover:bg-white/10 hover:text-white' : 'text-slate-400 hover:bg-black/5 hover:text-slate-700'
-                  }`}
-                >
-                  {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
-                </button>
-              </div>
-            </div>
-
-            {isLogin && (
-              <div className="flex justify-end">
-                <button
-                  type="button"
-                  onClick={openReset}
-                  className="px-1 text-xs font-semibold text-[#0095F6] transition-colors hover:text-[#0084DA]"
-                >
-                  Forgot password?
-                </button>
-              </div>
-            )}
-
-            {errorBox(localError || error, () => {
-              setLocalError(null);
-              clearError();
-            })}
-
-            <button type="submit" disabled={isLoading} className={submitCls}>
-              {isLoading ? 'Please wait…' : isLogin ? 'Log in' : 'Sign up'}
-              {!isLoading && <ArrowRight className="h-4 w-4" />}
+        <div>
+          <label htmlFor="auth-password" className={labelCls}>Password</label>
+          <div className="relative">
+            <Lock className={iconCls} />
+            <input
+              id="auth-password"
+              type={showPassword ? 'text' : 'password'}
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              className={`${fieldCls} pl-10 pr-12`}
+              placeholder="••••••••"
+              autoComplete={isLogin ? 'current-password' : 'new-password'}
+              required
+            />
+            <button
+              type="button"
+              onClick={() => setShowPassword(!showPassword)}
+              aria-label={showPassword ? 'Hide password' : 'Show password'}
+              className={`absolute right-2.5 top-1/2 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-full transition-colors ${
+                isDarkMode ? 'text-[#A8A8A8] hover:bg-white/10 hover:text-white' : 'text-slate-400 hover:bg-black/5 hover:text-slate-700'
+              }`}
+            >
+              {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
             </button>
-          </form>
-
-          <GoogleButton onClick={handleGoogle} disabled={isLoading} dark={isDarkMode} />
-          {authToggle}
-        </>
-      ) : (
-        <>
-          <div className="mb-4">
-            <h2 className={`text-[22px] font-bold tracking-tight ${ink}`}>
-              {phoneStep === 'number' ? 'Sign in with phone' : 'Enter the code'}
-            </h2>
-            <p className={`mt-1 text-[13px] ${soft}`}>
-              {phoneStep === 'number'
-                ? 'We’ll text you a one-time verification code.'
-                : `We sent a code to ${phone}.`}
-            </p>
           </div>
-          <ModeToggle mode={mode} onChange={switchMode} dark={isDarkMode} />
+        </div>
 
-          {phoneStep === 'number' ? (
-            <form onSubmit={handlePhoneStart} className="space-y-4">
-              <div>
-                <label htmlFor="auth-phone" className={labelCls}>Mobile number</label>
-                <div className="relative">
-                  <Phone className={iconCls} />
-                  <input
-                    id="auth-phone"
-                    type="tel"
-                    value={phone}
-                    onChange={(e) => setPhone(e.target.value)}
-                    className={`${fieldCls} pl-10`}
-                    placeholder="+91 98765 43210"
-                    autoComplete="tel"
-                    required
-                  />
-                </div>
-                <p className={`mt-1.5 text-[11.5px] ${soft}`}>International format with country code.</p>
-              </div>
+        {isLogin && (
+          <div className="flex justify-end">
+            <button
+              type="button"
+              onClick={openReset}
+              className="px-1 text-xs font-semibold text-[#0095F6] transition-colors hover:text-[#0084DA]"
+            >
+              Forgot password?
+            </button>
+          </div>
+        )}
 
-              {errorBox(error, clearError)}
+        {errorBox(localError || error, () => {
+          setLocalError(null);
+          clearError();
+        })}
 
-              <button type="submit" disabled={isLoading} className={submitCls}>
-                {isLoading ? 'Sending…' : 'Send code'}
-                {!isLoading && <ArrowRight className="h-4 w-4" />}
-              </button>
-            </form>
-          ) : (
-            <form onSubmit={handlePhoneVerify} className="space-y-4">
-              <div>
-                <label htmlFor="auth-otp" className={labelCls}>One-time code</label>
-                <input
-                  id="auth-otp"
-                  type="text"
-                  inputMode="numeric"
-                  autoComplete="one-time-code"
-                  maxLength={8}
-                  value={otp}
-                  onChange={(e) => setOtp(e.target.value.replace(/\D/g, ''))}
-                  className={`${fieldCls} text-center text-lg font-bold tracking-[0.45em]`}
-                  placeholder="123456"
-                  required
-                />
-              </div>
+        <button type="submit" disabled={isLoading} className={submitCls}>
+          {isLoading ? 'Please wait…' : isLogin ? 'Log in' : 'Sign up'}
+          {!isLoading && <ArrowRight className="h-4 w-4" />}
+        </button>
+      </form>
 
-              {errorBox(error, clearError)}
-
-              <button type="submit" disabled={isLoading || otp.length < 4} className={submitCls}>
-                {isLoading ? 'Verifying…' : 'Verify & sign in'}
-                {!isLoading && <ArrowRight className="h-4 w-4" />}
-              </button>
-
-              <div className="flex items-center justify-between pt-1">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setPhoneStep('number');
-                    clearError();
-                  }}
-                  className={`rounded-full px-1 text-xs font-semibold ${soft} hover:underline`}
-                >
-                  ← Change number
-                </button>
-                <button
-                  type="button"
-                  disabled={isLoading}
-                  onClick={async (e) => {
-                    await handlePhoneStart(e as unknown as React.FormEvent);
-                  }}
-                  className="rounded-full px-1 text-xs font-semibold text-[#0095F6] hover:text-[#0084DA] disabled:opacity-50"
-                >
-                  Resend code
-                </button>
-              </div>
-            </form>
-          )}
-
-          <GoogleButton onClick={handleGoogle} disabled={isLoading} dark={isDarkMode} />
-          {authToggle}
-        </>
-      )}
+      <GoogleButton onClick={handleGoogle} disabled={isLoading} dark={isDarkMode} />
+      {authToggle}
     </AuthFrame>
   );
 };

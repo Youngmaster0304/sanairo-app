@@ -31,7 +31,6 @@ Supabase-backed backend for the Sanairo social media app.
    supabase functions deploy moderate-post
    supabase functions deploy notify-dispatch
    supabase functions deploy habit-engine
-   supabase functions deploy send-sms-msg91   # verify_jwt=false
    supabase functions deploy subscription-webhook
    ```
 
@@ -43,7 +42,6 @@ Supabase-backed backend for the Sanairo social media app.
 | `moderate-post` | Auto-moderates content via OpenAI moderation API | Service role |
 | `notify-dispatch` | Creates in-app notifications | Service role |
 | `habit-engine` | Focus sessions, habit tracking, nudge system | User JWT |
-| `send-sms-msg91` | Send SMS Hook → MSG91 OTP delivery | Webhook (Standard Webhooks) |
 | `subscription-webhook` | Razorpay/Stripe webhook handler | None (webhook) |
 
 ## Environment Variables

@@ -24,10 +24,6 @@ interface AuthStore {
   login: (email: string, password: string) => Promise<boolean>;
   signUp: (email: string, password: string, username: string, displayName: string) => Promise<boolean>;
   loginWithGoogle: () => Promise<boolean>;
-  /** Send an SMS one-time passcode to `phone` (E.164, e.g. +919876543210) */
-  sendPhoneOtp: (phone: string) => Promise<boolean>;
-  /** Verify `token` (6-digit code) for `phone`; creates a session on success */
-  verifyPhoneOtp: (phone: string, token: string) => Promise<boolean>;
   /** True after the user opens a password-recovery link, until the new password is saved */
   isPasswordRecovery: boolean;
   /** Email a password-reset link that returns to the app */
@@ -68,17 +64,8 @@ function humanizeAuthError(err: AuthError): string {
   if (msg.includes('Signups not allowed')) return 'Signups are currently disabled.';
   if (msg.includes('Auth session missing') || msg.includes('session missing') || msg.includes('expired'))
     return 'This reset link has expired. Request a new one and try again.';
-  // Phone / SMS
-  if (/MSG91 is not configured/i.test(msg)) return 'SMS sending isn\'t configured yet. Please use email sign-in or try again later.';
-  if (/MSG91 (rejected|error)/i.test(msg)) return "Couldn't send your verification code. Check your number and try again in a minute.";
-  if (/service currently unavailable due to hook|hookDismiss/i.test(msg)) return "Couldn't send your verification code. Please try again in a minute.";
-  if (msg.includes('Invalid OTP') || msg.includes('Token has expired') || msg.includes('invalid'))
-    return 'Incorrect or expired code. Request a new one and try again.';
   if (/for security purposes|rate limit|too many requests/i.test(msg))
     return 'Too many attempts. Please wait a minute and try again.';
-  if (/sms/i.test(msg) || /send.*(sms|code)/i.test(msg))
-    return "Couldn't send your verification code. Wait a minute and retry.";
-  if (msg.includes('phone') || msg.includes('Phone')) return 'Enter a valid phone number in international format (e.g. +91…).';
   return msg || 'Something went wrong. Please try again.';
 }
 
@@ -238,7 +225,7 @@ export const useAuthStore = create<AuthStore>((set, get) => ({
     // otherwise send the user to a raw auth-server error page.
     const googleReady = await isProviderEnabled('google');
     if (!googleReady) {
-      set({ isLoading: false, error: 'Google sign-in is not available yet. Please use your email or phone number.' });
+      set({ isLoading: false, error: 'Google sign-in is not available yet. Please use your email address and password.' });
       return false;
     }
 
@@ -319,41 +306,6 @@ export const useAuthStore = create<AuthStore>((set, get) => ({
       return false;
     }
     return true;
-  },
-
-  sendPhoneOtp: async (phone) => {
-    set({ isLoading: true, error: null });
-    try {
-      const { error } = await withAuthTimeout(
-        supabase.auth.signInWithOtp({ phone, options: { shouldCreateUser: true } }),
-      );
-      if (error) {
-        set({ isLoading: false, error: humanizeAuthError(error) });
-        return false;
-      }
-      set({ isLoading: false });
-      return true;
-    } catch {
-      set({ isLoading: false, error: NETWORK_ERROR });
-      return false;
-    }
-  },
-
-  verifyPhoneOtp: async (phone, token) => {
-    set({ isLoading: true, error: null });
-    try {
-      const { error } = await withAuthTimeout(supabase.auth.verifyOtp({ phone, token, type: 'sms' }));
-      if (error) {
-        set({ isLoading: false, error: humanizeAuthError(error) });
-        return false;
-      }
-      // The session event loads the profile.
-      set({ isLoading: false });
-      return true;
-    } catch {
-      set({ isLoading: false, error: NETWORK_ERROR });
-      return false;
-    }
   },
 
   requestPasswordReset: async (email) => {

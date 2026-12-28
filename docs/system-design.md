@@ -30,7 +30,7 @@ architecture and the *staged* path to it — nothing is built before its stage's
         ┌────────────────▼──────────────────────▼─────────────────┐
         │  Supabase Edge Runtime (Deno) — business logic gates     │
         │  feed-rank │ moderate-post │ notify-dispatch │           │
-        │  habit-engine │ send-sms-msg91 │ subscription-webhook │     │
+        │  habit-engine │ subscription-webhook │                     │
         │  r2-upload-url (presigned PUT → Cloudflare R2)           │
         └───┬──────────────┬──────────────┬──────────────┬────────┘
             │              │              │              │

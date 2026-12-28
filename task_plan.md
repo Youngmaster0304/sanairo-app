@@ -401,3 +401,14 @@ User asks (Dec 24): "why am i unable to see rakesh or other people reels and if 
 - P0 Neo4j: authoritative graph-sync check remains `ok:true, configured:true, synced:{profiles:20, follows:14, blocks:0, mutes:0, restricts:0}`.
 - Verification: `npm run lint` passes; `npm run build` passes; headless Chrome 390×844 passed feed avatar, all Rakesh search variants, like/comment-like/message notification navigation, emoji send/read, live upload percentages 0–100%, pending profile tile/badge, and no runtime exceptions. Temp QA user/follows/messages/notification rows/posts were cleaned.
 - Release: package/AccountSheet/build.gradle bumped to 1.8.4; web build and Android-prod build passed; APK at `C:\Users\Abhinav\Desktop\Sanairo-Production.apk` pending SHA-256 and GitHub release v1.8.4.
+
+## Phase 24 — v1.8.9: phone login removed from repo (parked locally)  [SHIPPED]
+
+- Removed Phone tab/OTP UI from `src/components/auth/AuthScreens.tsx`; login is email/password + Google only.
+- Removed `sendPhoneOtp` / `verifyPhoneOtp` and phone/MSG91 error branches from `src/stores/useAuthStore.ts`.
+- Deleted `supabase/functions/send-sms-msg91/` from repo; removed hook/function blocks from `supabase/config.toml` and MSG91 vars from `supabase/.env.example`.
+- Cleaned phone/MSG91 mentions from `README.md`, `BACKEND_README.md`, `docs/system-design.md`, `public/privacy.html`.
+- Parked locally OUTSIDE repo: `C:\Users\Abhinav\Sanairo-Local-Features\phone-login\` (pre-removal files, removal patch, re-enable steps) + local-only git branch `local/phone-login` at `bd87d08`.
+- Live Supabase `kmytntswmrctsxqwlscx`: `external_phone_enabled=false`, `hook_send_sms_enabled=false`; `send-sms-msg91` left deployed but dormant; 0 users had phone numbers.
+- Version 1.8.9 / versionCode 43. Lint, web build and `assembleRelease` passed.
+- Live Pages verified: login screen has no Phone tab and no phone/OTP wording; email login works; 12 feed posts; no JS exceptions; privacy page has no MSG91/phone mentions.
