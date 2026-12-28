@@ -134,46 +134,7 @@ const ReelItem: React.FC<{
   const [actionsOpen, setActionsOpen] = useState(false);
   const [buffering, setBuffering] = useState(true);
   const [captionExpanded, setCaptionExpanded] = useState(false);
-  const [showHeartPop, setShowHeartPop] = useState(false);
-  const lastTapRef = useRef(0);
-  const tapTimerRef = useRef<number | undefined>(undefined);
-  const heartTimerRef = useRef<number | undefined>(undefined);
-  const pointerDownRef = useRef<{ x: number; y: number } | null>(null);
   const isVideo = post.media_type === 'video';
-
-  // Double tap anywhere on the reel likes it; a single tap toggles sound.
-  const handleSurfacePointerDown = (e: React.PointerEvent) => {
-    pointerDownRef.current = { x: e.clientX, y: e.clientY };
-  };
-
-  const handleSurfacePointerUp = (e: React.PointerEvent) => {
-    const start = pointerDownRef.current;
-    pointerDownRef.current = null;
-    if (!start) return;
-    if (Math.hypot(e.clientX - start.x, e.clientY - start.y) > 14) return;
-    const now = Date.now();
-    if (now - lastTapRef.current < 350) {
-      window.clearTimeout(tapTimerRef.current);
-      lastTapRef.current = 0;
-      if (!post.is_liked_by_user) like.mutate({ postId: post.id, isLiked: false });
-      setShowHeartPop(true);
-      window.clearTimeout(heartTimerRef.current);
-      heartTimerRef.current = window.setTimeout(() => setShowHeartPop(false), 800);
-      return;
-    }
-    lastTapRef.current = now;
-    window.clearTimeout(tapTimerRef.current);
-    // Wait briefly for a possible second tap before treating it as a single.
-    tapTimerRef.current = window.setTimeout(() => onToggleMute(), 260);
-  };
-
-  useEffect(
-    () => () => {
-      window.clearTimeout(tapTimerRef.current);
-      window.clearTimeout(heartTimerRef.current);
-    },
-    []
-  );
   const authorUsername = post.author.username.trim();
   const openAuthorProfile = () => {
     if (authorUsername) onOpenProfile(authorUsername);
@@ -233,6 +194,7 @@ const ReelItem: React.FC<{
             loop
             muted={muted}
             playsInline
+            onClick={onToggleMute}
             onPlaying={() => setBuffering(false)}
             onWaiting={() => setBuffering(true)}
             onCanPlay={() => setBuffering(false)}
@@ -246,23 +208,6 @@ const ReelItem: React.FC<{
           alt={post.caption || 'Reel'}
           className="h-full w-full object-cover"
         />
-      )}
-
-      {/* Tap / double-tap surface: single tap toggles sound, double tap likes */}
-      <div
-        aria-hidden="true"
-        className="absolute inset-0 z-[1] touch-pan-y"
-        onPointerDown={handleSurfacePointerDown}
-        onPointerUp={handleSurfacePointerUp}
-        onPointerCancel={() => {
-          pointerDownRef.current = null;
-        }}
-      />
-
-      {showHeartPop && (
-        <div className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center">
-          <Heart className="h-28 w-28 animate-heart-pop fill-[#FF2E88] text-[#FF2E88] drop-shadow-[0_6px_18px_rgba(0,0,0,0.45)]" />
-        </div>
       )}
 
       {/* Readability gradients */}

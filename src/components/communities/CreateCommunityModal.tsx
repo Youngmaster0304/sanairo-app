@@ -5,7 +5,7 @@ import { useAuthStore } from '../../stores/useAuthStore';
 import { useCreateCommunity } from '../../hooks/useSupabase';
 import { uploadPostMedia } from '../../lib/storage';
 
-const CATEGORIES = ['Study & Focus','Tech & Code','Fitness','Design','Music','Books','Cooking','Business','Other'];
+const CATEGORIES = ['Study & Focus','Tech & Code','Fitness','Design','Music','Books','Gaming','Cooking','Business','Other'];
 
 export const CreateCommunityModal: React.FC<{ onClose: () => void }> = ({ onClose }) => {
   const { isDarkMode, showToast } = useUIStore();
