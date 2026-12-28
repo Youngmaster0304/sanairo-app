@@ -134,7 +134,57 @@ const ReelItem: React.FC<{
   const [actionsOpen, setActionsOpen] = useState(false);
   const [buffering, setBuffering] = useState(true);
   const [captionExpanded, setCaptionExpanded] = useState(false);
+  const [showHeartPop, setShowHeartPop] = useState(false);
+  const lastTapRef = useRef(0);
+  const tapTimerRef = useRef<number | undefined>(undefined);
+  const heartTimerRef = useRef<number | undefined>(undefined);
+  const pointerDownRef = useRef<{ x: number; y: number } | null>(null);
   const isVideo = post.media_type === 'video';
+
+  // Double tap on the reel likes it; a single tap toggles sound. Handlers live
+  // on the section itself (no overlay), so every button on the reel stays
+  // clickable. Taps that start on a control are ignored here.
+  const isInteractiveTarget = (target: EventTarget | null) =>
+    target instanceof Element &&
+    !!target.closest('button, a, input, textarea, select, [role="button"]');
+
+  const handleReelPointerDown = (e: React.PointerEvent<HTMLElement>) => {
+    if (isInteractiveTarget(e.target)) {
+      pointerDownRef.current = null;
+      return;
+    }
+    pointerDownRef.current = { x: e.clientX, y: e.clientY };
+  };
+
+  const handleReelPointerUp = (e: React.PointerEvent<HTMLElement>) => {
+    const start = pointerDownRef.current;
+    pointerDownRef.current = null;
+    if (!start) return;
+    if (isInteractiveTarget(e.target)) return;
+    if (Math.hypot(e.clientX - start.x, e.clientY - start.y) > 14) return;
+    const now = Date.now();
+    if (now - lastTapRef.current < 350) {
+      window.clearTimeout(tapTimerRef.current);
+      lastTapRef.current = 0;
+      if (!post.is_liked_by_user) like.mutate({ postId: post.id, isLiked: false });
+      setShowHeartPop(true);
+      window.clearTimeout(heartTimerRef.current);
+      heartTimerRef.current = window.setTimeout(() => setShowHeartPop(false), 800);
+      return;
+    }
+    lastTapRef.current = now;
+    window.clearTimeout(tapTimerRef.current);
+    // Wait briefly for a possible second tap before treating it as a single.
+    tapTimerRef.current = window.setTimeout(() => onToggleMute(), 260);
+  };
+
+  useEffect(
+    () => () => {
+      window.clearTimeout(tapTimerRef.current);
+      window.clearTimeout(heartTimerRef.current);
+    },
+    []
+  );
   const authorUsername = post.author.username.trim();
   const openAuthorProfile = () => {
     if (authorUsername) onOpenProfile(authorUsername);
@@ -174,7 +224,12 @@ const ReelItem: React.FC<{
     <section
       ref={sectionRef}
       data-post-id={post.id}
-      className="relative h-full w-full snap-start overflow-hidden bg-[#05070B]"
+      className="relative h-full w-full touch-pan-y snap-start overflow-hidden bg-[#05070B]"
+      onPointerDown={handleReelPointerDown}
+      onPointerUp={handleReelPointerUp}
+      onPointerCancel={() => {
+        pointerDownRef.current = null;
+      }}
     >
       {isVideo ? (
         <>
@@ -194,7 +249,6 @@ const ReelItem: React.FC<{
             loop
             muted={muted}
             playsInline
-            onClick={onToggleMute}
             onPlaying={() => setBuffering(false)}
             onWaiting={() => setBuffering(true)}
             onCanPlay={() => setBuffering(false)}
@@ -208,6 +262,12 @@ const ReelItem: React.FC<{
           alt={post.caption || 'Reel'}
           className="h-full w-full object-cover"
         />
+      )}
+
+      {showHeartPop && (
+        <div className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center">
+          <Heart className="h-28 w-28 animate-heart-pop fill-[#FF2E88] text-[#FF2E88] drop-shadow-[0_6px_18px_rgba(0,0,0,0.45)]" />
+        </div>
       )}
 
       {/* Readability gradients */}
