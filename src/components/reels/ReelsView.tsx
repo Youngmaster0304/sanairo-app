@@ -231,6 +231,23 @@ const ReelItem: React.FC<{
     if (videoRef.current) videoRef.current.muted = muted;
   }, [muted]);
 
+  // Unmute directly inside the tap handler. Android WebView only allows a
+  // video to gain sound during the user gesture; changing the property from a
+  // later React effect can be ignored. The feed card uses the same approach.
+  const handleMuteToggle = () => {
+    const video = videoRef.current;
+    const nextMuted = !muted;
+    if (video) {
+      video.muted = nextMuted;
+      video.defaultMuted = nextMuted;
+      if (nextMuted) video.setAttribute('muted', '');
+      else video.removeAttribute('muted');
+      video.volume = 1;
+      if (!nextMuted) void video.play().catch(() => showToast('Could not play this reel'));
+    }
+    onToggleMute();
+  };
+
   // Play only while this reel is actually on screen; pause the rest so
   // audio never overlaps and off-screen videos stop buffering/playing.
   useEffect(() => {
@@ -327,7 +344,7 @@ const ReelItem: React.FC<{
         <>
           <button
             type="button"
-            onClick={onToggleMute}
+            onClick={handleMuteToggle}
             aria-label={muted ? 'Unmute reel' : 'Mute reel'}
             aria-pressed={!muted}
             className="ripple-host absolute right-4 top-4 flex h-10 w-10 items-center justify-center rounded-full bg-black/50 text-white transition-transform active:scale-90"
@@ -336,10 +353,15 @@ const ReelItem: React.FC<{
           </button>
           {muted && (
             <div className="pointer-events-none absolute inset-x-0 bottom-[36%] flex justify-center">
-              <span className="flex items-center gap-1.5 rounded-full bg-black/55 px-3.5 py-2 text-xs font-semibold text-white">
+              <button
+                type="button"
+                onClick={handleMuteToggle}
+                aria-label="Turn sound on for this reel"
+                className="pointer-events-auto flex items-center gap-1.5 rounded-full bg-black/55 px-3.5 py-2 text-xs font-semibold text-white transition-transform active:scale-95"
+              >
                 <VolumeX className="h-4 w-4" />
-                Tap the speaker to unmute
-              </span>
+                Tap to unmute
+              </button>
             </div>
           )}
         </>
