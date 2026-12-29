@@ -53,6 +53,10 @@ export interface Post {
   visibility: PostVisibility;
   like_count: number;
   comment_count: number;
+  /** Denormalised by database triggers (migration 017). */
+  repost_count?: number;
+  save_count?: number;
+  share_count?: number;
   created_at: string;
 }
 

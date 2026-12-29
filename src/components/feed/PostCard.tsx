@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Heart, MessageCircle, Share2, Bookmark, MoreHorizontal, Play, Volume2, VolumeX, Repeat2 as RepeatIcon } from 'lucide-react';
 import { PostWithAuthor } from '../../types';
-import { useStories, useToggleLike, useToggleRepost, useToggleSave } from '../../hooks/useSupabase';
+import { useRecordPostShare, useStories, useToggleLike, useToggleRepost, useToggleSave } from '../../hooks/useSupabase';
 import { useUIStore } from '../../stores/useUIStore';
 import { timeAgo } from '../../lib/time';
 import { sharePost } from '../../lib/share';
@@ -25,6 +25,7 @@ const PostCardComponent: React.FC<PostCardProps> = ({ post, onOpenComments }) =>
   const toggleLike = useToggleLike();
   const toggleSave = useToggleSave();
   const toggleRepost = useToggleRepost();
+  const recordShare = useRecordPostShare();
   const { isDarkMode, showToast, sharedPostId, setPublicProfileUsername, setActiveTab, setReelFocusPostId, setStoryAuthorId, setViewerPost } = useUIStore();
   const { data: allStories = [] } = useStories();
   const authorHasStory = allStories.some((s) => s.author_id === post.author_id);
@@ -127,8 +128,12 @@ const PostCardComponent: React.FC<PostCardProps> = ({ post, onOpenComments }) =>
 
   const handleShare = async () => {
     const result = await sharePost(post);
+    if (result === 'failed') {
+      showToast('Could not share this post');
+      return;
+    }
+    recordShare.mutate({ postId: post.id });
     if (result === 'copied') showToast('Link copied to clipboard');
-    else if (result === 'failed') showToast('Could not share this post');
   };
 
   /** Play, falling back to muted autoplay when the browser blocks sound. */
@@ -483,6 +488,13 @@ const PostCardComponent: React.FC<PostCardProps> = ({ post, onOpenComments }) =>
       <div className="px-4 pb-4 pt-1">
         <p className={`text-[13px] font-bold tracking-[-0.01em] ${ink}`}>
           {post.like_count.toLocaleString()} {post.like_count === 1 ? 'like' : 'likes'}
+        </p>
+        <p className={`mt-0.5 text-[12px] font-medium ${soft}`}>
+          {(post.repost_count || 0).toLocaleString()} {(post.repost_count || 0) === 1 ? 'repost' : 'reposts'}
+          {' · '}
+          {(post.share_count || 0).toLocaleString()} {(post.share_count || 0) === 1 ? 'send' : 'sends'}
+          {' · '}
+          {(post.save_count || 0).toLocaleString()} {(post.save_count || 0) === 1 ? 'save' : 'saves'}
         </p>
 
         {post.caption && (

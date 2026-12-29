@@ -15,6 +15,7 @@ import { CommunityDetailModal } from '../communities/CommunityDetailModal';
 import { Avatar } from '../ui/Avatar';
 import { EmptyState } from '../ui/EmptyState';
 import { GridSkeleton, ListSkeleton } from '../ui/Skeletons';
+import { COMMUNITY_CATEGORY_OPTIONS, communityCategoryMatches } from '../../lib/communityCategories';
 
 type ExploreTab = 'people' | 'communities';
 
@@ -49,10 +50,8 @@ export const ExploreView: React.FC = () => {
     ? 'bg-[#1C1C1F] text-[#F5F5F5] placeholder-[#6E6E6E] focus:border-white/20'
     : 'bg-[#EFEFEF] text-[#111111] placeholder-slate-500 focus:border-black/15';
 
-  const categories = useMemo(
-    () => ['All', ...Array.from(new Set(communities.map((c) => c.category).filter(Boolean) as string[]))],
-    [communities]
-  );
+  // Fixed chips: retired categories on old groups never become filters.
+  const categories = useMemo(() => ['All', ...COMMUNITY_CATEGORY_OPTIONS], []);
 
   const query = searchQuery.trim().toLowerCase().replace(/^@+/, '');
   const filteredCommunities = communities
@@ -61,7 +60,7 @@ export const ExploreView: React.FC = () => {
         (c.name.toLowerCase().includes(query) ||
           (c.description || '').toLowerCase().includes(query) ||
           (c.category || '').toLowerCase().includes(query)) &&
-        (categoryFilter === 'All' || c.category === categoryFilter)
+        communityCategoryMatches(c.category, categoryFilter)
     )
     // Joined groups surface first so the list feels like "yours" at a glance.
     .sort((a, b) => Number(!!b.is_joined) - Number(!!a.is_joined));

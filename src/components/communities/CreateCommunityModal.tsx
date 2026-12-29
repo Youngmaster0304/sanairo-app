@@ -5,8 +5,7 @@ import { useUIStore } from '../../stores/useUIStore';
 import { useAuthStore } from '../../stores/useAuthStore';
 import { useCreateCommunity } from '../../hooks/useSupabase';
 import { uploadPostMedia } from '../../lib/storage';
-
-const CATEGORIES = ['Study & Focus','Tech & Code','Fitness','Design','Books','Cooking','Business','Other'];
+import { COMMUNITY_CATEGORY_OPTIONS } from '../../lib/communityCategories';
 
 export const CreateCommunityModal: React.FC<{ onClose: () => void }> = ({ onClose }) => {
   const { isDarkMode, showToast } = useUIStore();
@@ -74,7 +73,7 @@ export const CreateCommunityModal: React.FC<{ onClose: () => void }> = ({ onClos
           <label className="mt-3 flex flex-col gap-1.5">
             <span className="text-[11px] font-bold uppercase tracking-wider text-[#9A9A9A]">Category</span>
             <select value={category} onChange={(e) => setCategory(e.target.value)} style={{ colorScheme: isDarkMode ? 'dark' : 'light' }} className={`w-full rounded-xl border-none px-4 py-3 text-sm outline-none focus:ring-2 focus:ring-[#0095F6] ${field}`}>
-              {CATEGORIES.map((c) => <option key={c} value={c} className={isDarkMode ? 'bg-[#1A1A1A] text-white' : 'bg-white text-black'}>{c}</option>)}
+              {COMMUNITY_CATEGORY_OPTIONS.map((c) => <option key={c} value={c} className={isDarkMode ? 'bg-[#1A1A1A] text-white' : 'bg-white text-black'}>{c}</option>)}
             </select>
           </label>
           <p className={`mt-3 text-[11px] leading-relaxed ${soft}`}>You become the owner and first member. Members can post in the group discussion and host events inside it.</p>

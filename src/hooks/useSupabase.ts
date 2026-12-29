@@ -345,11 +345,47 @@ export function useToggleSave() {
     },
     onMutate: async ({ postId, isSaved }) => {
       await queryClient.cancelQueries({ queryKey: ['posts'] });
-      patchPostInCaches(queryClient, postId, (p) => ({ ...p, is_saved_by_user: !isSaved }));
+      const snapshot = snapshotPostCaches(queryClient);
+      patchPostInCaches(queryClient, postId, (p) => ({
+        ...p,
+        is_saved_by_user: !isSaved,
+        save_count: Math.max(0, (p.save_count || 0) + (isSaved ? -1 : 1)),
+      }));
+      return { snapshot };
+    },
+    onError: (_err, _vars, context) => {
+      restorePostCaches(queryClient, context?.snapshot);
     },
     onSettled: () => {
       queryClient.invalidateQueries({ queryKey: ['posts'] });
       queryClient.invalidateQueries({ queryKey: ['saved-posts'] });
+    },
+  });
+}
+
+/** Log a share; the database trigger bumps posts.share_count. */
+export function useRecordPostShare() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: async ({ postId }: { postId: string }) => {
+      const { data: { user } } = await supabase.auth.getUser();
+      if (!user) return;
+      const { error } = await supabase
+        .from('post_shares')
+        .insert({ post_id: postId, user_id: user.id });
+      if (error) throw error;
+    },
+    onMutate: ({ postId }) => {
+      const snapshot = snapshotPostCaches(queryClient);
+      patchPostInCaches(queryClient, postId, (p) => ({ ...p, share_count: (p.share_count || 0) + 1 }));
+      return { snapshot };
+    },
+    onError: (_err, _vars, context) => {
+      restorePostCaches(queryClient, context?.snapshot);
+    },
+    onSettled: () => {
+      queryClient.invalidateQueries({ queryKey: ['posts'] });
     },
   });
 }
@@ -379,7 +415,11 @@ export function useToggleRepost() {
     onMutate: ({ postId, isReposted }) => {
       void queryClient.cancelQueries({ queryKey: ['posts'] });
       const snapshot = snapshotPostCaches(queryClient);
-      patchPostInCaches(queryClient, postId, (p) => ({ ...p, is_reposted_by_user: !isReposted }));
+      patchPostInCaches(queryClient, postId, (p) => ({
+        ...p,
+        is_reposted_by_user: !isReposted,
+        repost_count: Math.max(0, (p.repost_count || 0) + (isReposted ? -1 : 1)),
+      }));
       return { snapshot };
     },
     onError: (_err, _vars, context) => {
@@ -1730,8 +1770,11 @@ export function useToggleJoinCommunity() {
         queryClient.setQueryData(['communities'], context.previous);
       }
     },
-    onSettled: () => {
+    onSettled: (_r, _e, vars) => {
       queryClient.invalidateQueries({ queryKey: ['communities'] });
+      // Joining/leaving changes who is in the group, so the member list
+      // (cached for 15s) must refresh before it is opened again.
+      queryClient.invalidateQueries({ queryKey: ['community-members', vars?.communityId] });
     },
   });
 }

@@ -14,7 +14,7 @@ import {
 } from 'lucide-react';
 import { BottomSheetModal } from '../ui/BottomSheetModal';
 import { useUIStore } from '../../stores/useUIStore';
-import { useBlockUser, useDeletePost, useHidePost, useReportPost, useToggleRepost, useToggleSave } from '../../hooks/useSupabase';
+import { useBlockUser, useDeletePost, useHidePost, useRecordPostShare, useReportPost, useToggleRepost, useToggleSave } from '../../hooks/useSupabase';
 import { EditPostModal } from './EditPostModal';
 import { useAuthStore } from '../../stores/useAuthStore';
 import { copyPostLink, sharePost } from '../../lib/share';
@@ -42,6 +42,7 @@ export const PostActionsSheet: React.FC<PostActionsSheetProps> = ({ post, open, 
   const { isDarkMode, showToast } = useUIStore();
   const toggleSave = useToggleSave();
   const toggleRepost = useToggleRepost();
+  const recordShare = useRecordPostShare();
   const hidePost = useHidePost();
   const reportPost = useReportPost();
   const blockUser = useBlockUser();
@@ -119,8 +120,11 @@ export const PostActionsSheet: React.FC<PostActionsSheetProps> = ({ post, open, 
           {row(Link2, 'Share to…', async () => {
             close();
             const outcome = await sharePost(post);
-            if (outcome === 'copied') showToast('Link copied to clipboard');
-            else if (outcome === 'failed') showToast('Could not share this post');
+            if (outcome === 'failed') showToast('Could not share this post');
+            else {
+              recordShare.mutate({ postId: post.id });
+              if (outcome === 'copied') showToast('Link copied to clipboard');
+            }
           })}
 
           {row(

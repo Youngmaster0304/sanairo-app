@@ -15,7 +15,7 @@ import {
   X,
 } from 'lucide-react';
 import { PostWithAuthor } from '../../types';
-import { useToggleLike, useToggleRepost, useToggleSave } from '../../hooks/useSupabase';
+import { useRecordPostShare, useToggleLike, useToggleRepost, useToggleSave } from '../../hooks/useSupabase';
 import { useUIStore } from '../../stores/useUIStore';
 import { sharePost } from '../../lib/share';
 import { videoPlaybackUrl, videoPosterUrl } from '../../lib/feedMedia';
@@ -131,6 +131,7 @@ const PostViewerInner: React.FC<{ post: PostWithAuthor; onOpenComments: (postId:
   const toggleLike = useToggleLike();
   const toggleSave = useToggleSave();
   const toggleRepost = useToggleRepost();
+  const recordShare = useRecordPostShare();
   const [liked, setLiked] = useState(!!post.is_liked_by_user);
   const [saved, setSaved] = useState(!!post.is_saved_by_user);
   const [reposted, setReposted] = useState(!!post.is_reposted_by_user);
@@ -230,8 +231,12 @@ const PostViewerInner: React.FC<{ post: PostWithAuthor; onOpenComments: (postId:
 
   const handleShare = async () => {
     const result = await sharePost(post);
+    if (result === 'failed') {
+      showToast('Could not share this post');
+      return;
+    }
+    recordShare.mutate({ postId: post.id });
     if (result === 'copied') showToast('Link copied to clipboard');
-    else if (result === 'failed') showToast('Could not share this post');
   };
 
   const openAuthor = () => {
@@ -471,6 +476,13 @@ const PostViewerInner: React.FC<{ post: PostWithAuthor; onOpenComments: (postId:
             )}
             <p className={`text-[13px] font-bold ${ink}`}>
               {likeCount.toLocaleString()} {likeCount === 1 ? 'like' : 'likes'}
+            </p>
+            <p className={`mt-0.5 text-[12px] font-medium ${soft}`}>
+              {(post.repost_count || 0).toLocaleString()} {(post.repost_count || 0) === 1 ? 'repost' : 'reposts'}
+              {' · '}
+              {(post.share_count || 0).toLocaleString()} {(post.share_count || 0) === 1 ? 'send' : 'sends'}
+              {' · '}
+              {(post.save_count || 0).toLocaleString()} {(post.save_count || 0) === 1 ? 'save' : 'saves'}
             </p>
 
             {post.caption && (

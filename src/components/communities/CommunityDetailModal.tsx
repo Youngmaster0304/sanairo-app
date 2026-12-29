@@ -38,7 +38,10 @@ export const CommunityDetailModal: React.FC<Props> = ({ community, onClose, onOp
   const postMessage = usePostCommunityMessage();
   const removeMember = useRemoveCommunityMember();
   const blockMember = useBlockCommunityMember();
-  const { data: posts = [], isLoading } = useCommunityPosts(community.id);
+  const isOwner = !!me && community.created_by === me.id;
+  const canPost = !!community.is_joined || isOwner;
+  // Group chat is private: only members/owner read messages (RLS in 017).
+  const { data: posts = [], isLoading } = useCommunityPosts(canPost ? community.id : null);
   const { data: members = [] } = useCommunityMembers(community.id);
   const { data: allEvents = [] } = useEvents();
   const [draft, setDraft] = useState('');
@@ -54,8 +57,6 @@ export const CommunityDetailModal: React.FC<Props> = ({ community, onClose, onOp
   const panel = isDarkMode ? 'bg-[#0D0D0D]' : 'bg-white';
   const field = isDarkMode ? 'bg-white/5 text-[#F5F5F5] placeholder-[#6E6E6E]' : 'bg-[#F5F5F5] text-black placeholder-[#999999]';
   const groupEvents = allEvents.filter((e) => e.community_id === community.id);
-  const isOwner = !!me && community.created_by === me.id;
-  const canPost = !!community.is_joined || isOwner;
 
   // Keep the newest group message in view, like a chat app.
   useEffect(() => {
@@ -139,6 +140,15 @@ export const CommunityDetailModal: React.FC<Props> = ({ community, onClose, onOp
             )}
 
             <p className={`mt-5 text-sm font-bold ${ink}`}>Group chat</p>
+            {!canPost ? (
+              <p
+                className={`mt-2 rounded-2xl px-4 py-8 text-center text-xs ${soft} ${
+                  isDarkMode ? 'bg-white/[0.03]' : 'bg-[#F7F7F8]'
+                }`}
+              >
+                Join this group to read the chat and join the conversation.
+              </p>
+            ) : (
             <div
               ref={listRef}
               className={`mt-2 flex max-h-[42dvh] min-h-[120px] flex-col gap-2 overflow-y-auto rounded-2xl px-2 py-3 ${
@@ -182,6 +192,7 @@ export const CommunityDetailModal: React.FC<Props> = ({ community, onClose, onOp
                 })
               )}
             </div>
+            )}
           </div>
 
           <div className={`relative shrink-0 border-t px-3 py-3 ${hairline}`}>

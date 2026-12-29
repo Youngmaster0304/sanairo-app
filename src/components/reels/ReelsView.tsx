@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Heart, MessageCircle, Volume2, VolumeX, Film, Plus, ArrowLeft, Repeat2, Play, Pause, RotateCcw, RotateCw, Send } from 'lucide-react';
-import { useReelsPosts, useToggleLike, useToggleSave, useToggleFollow, useToggleRepost, useFollowState } from '../../hooks/useSupabase';
+import { useReelsPosts, useToggleLike, useToggleSave, useToggleFollow, useToggleRepost, useFollowState, useRecordPostShare } from '../../hooks/useSupabase';
 import { Avatar } from '../ui/Avatar';
 import { BufferingOverlay, Spinner } from '../ui/Spinner';
 import { PostActionsSheet } from '../feed/PostActionsSheet';
@@ -135,6 +135,7 @@ const ReelItem: React.FC<{
   const like = useToggleLike();
   const toggleSave = useToggleSave();
   const toggleRepost = useToggleRepost();
+  const recordShare = useRecordPostShare();
   const toggleFollow = useToggleFollow();
   const { showToast } = useUIStore();
   const myId = useAuthStore((s) => s.user?.id);
@@ -690,19 +691,27 @@ const ReelItem: React.FC<{
               } stroke-[1.8]`}
             />
           </span>
+          <span className="text-[11px] font-bold leading-none [text-shadow:0_1px_4px_rgba(0,0,0,0.7)]">{post.repost_count || 0}</span>
         </button>
 
         <button
           type="button"
           onClick={async () => {
             const outcome = await sharePost(post);
+            if (outcome === 'failed') {
+              showToast('Could not share this reel');
+              return;
+            }
+            recordShare.mutate({ postId: post.id });
             if (outcome === 'copied') showToast('Link copied to clipboard');
-            else if (outcome === 'failed') showToast('Could not share this reel');
           }}
           aria-label="Share reel"
-          className="flex h-9 w-9 items-center justify-center transition-transform active:scale-90"
+          className="flex flex-col items-center"
         >
-          <Send className="h-[23px] w-[23px] stroke-white stroke-[1.8] drop-shadow-[0_1px_4px_rgba(0,0,0,0.6)]" />
+          <span className="flex h-9 w-9 items-center justify-center transition-transform active:scale-90">
+            <Send className="h-[23px] w-[23px] stroke-white stroke-[1.8] drop-shadow-[0_1px_4px_rgba(0,0,0,0.6)]" />
+          </span>
+          <span className="text-[11px] font-bold leading-none [text-shadow:0_1px_4px_rgba(0,0,0,0.7)]">{post.share_count || 0}</span>
         </button>
 
         <button
@@ -713,9 +722,12 @@ const ReelItem: React.FC<{
           }}
           aria-label={post.is_saved_by_user ? 'Remove from saved' : 'Save reel'}
           aria-pressed={!!post.is_saved_by_user}
-          className="flex h-9 w-9 items-center justify-center transition-transform active:scale-90"
+          className="flex flex-col items-center"
         >
-          <BookmarkIcon filled={!!post.is_saved_by_user} />
+          <span className="flex h-9 w-9 items-center justify-center transition-transform active:scale-90">
+            <BookmarkIcon filled={!!post.is_saved_by_user} />
+          </span>
+          <span className="text-[11px] font-bold leading-none [text-shadow:0_1px_4px_rgba(0,0,0,0.7)]">{post.save_count || 0}</span>
         </button>
 
         <button
