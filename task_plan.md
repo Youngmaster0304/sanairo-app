@@ -469,3 +469,11 @@ User asks (Dec 24): "why am i unable to see rakesh or other people reels and if 
 - APK: `npm run android:sync:prod` + `gradlew assembleRelease` BUILD SUCCESSFUL; zipalign + apksigner with debug distribution cert (same cert SHA-256 `c436e05f…`); `aapt` reports versionCode 47 / versionName 1.9.3, `POST_NOTIFICATIONS` present, `SCHEDULE_EXACT_ALARM` absent; emulator-5554 install `Success`, package reports 1.9.3/47. APK 7,871,781 bytes, SHA-256 `9a3eeca99cc8e3fccf5b735eae2cfa94ef29187b0bc510a353cfebcfccb42cda`; Desktop copy updated.
 - Release v1.9.3: https://github.com/Youngmaster0304/sanairo/releases/tag/v1.9.3; direct APK https://github.com/Youngmaster0304/sanairo/releases/download/v1.9.3/Sanairo-Production.apk; GitHub asset digest matches local SHA-256.
 - Not done: live in-browser reel interaction test (pause/resume tap, seek, mute) was not run this release; only the deployed bundle presence and emulator install were checked.
+
+## Phase 31 — Reel unmute fix, APK rebuilt  [APK DONE; release not published]
+
+- Fix: in `src/components/reels/ReelsView.tsx`, the speaker button and the hint pill ("Tap to unmute", now a button) set `video.muted = false` and call `play()` inside the tap handler, so Android WebView allows sound. Parent `onToggleMute` still updates UI state and `sanairo.reelsSound`.
+- Verified on emulator WebView (debug build) and local web build before this build.
+- Rebuilt release APK with `npm run android:sync:prod` + `gradlew assembleRelease`; zipalign + apksigner (v2/v3 verify OK, same debug distribution cert). `aapt`: versionCode 48 / versionName 1.9.4, `POST_NOTIFICATIONS` present. Bundle contains "Tap to unmute".
+- APK 7,871,781 bytes, SHA-256 `2e3a66d6664ac5afee3599963ef1c92ab6f396cea39947d5bae52e0a6564e955`; copied to `C:\Users\Abhinav\Desktop\Sanairo-Production.apk`.
+- Not done: emulator install (no device attached), git commit/push, gh-pages deploy, GitHub release.
