@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { X, Users, Send, CalendarPlus, Check, Smile, UserMinus, Ban, ChevronRight, ArrowLeft } from 'lucide-react';
 import { CommunityWithMemberCount, EventWithRSVP } from '../../types';
 import { useUIStore } from '../../stores/useUIStore';
@@ -89,7 +90,7 @@ export const CommunityDetailModal: React.FC<Props> = ({ community, onClose, onOp
     );
   };
 
-  return (
+  return createPortal(
     <>
       <div className="fixed inset-0 z-[75] flex items-end justify-center bg-black/70 md:items-center md:p-6">
         <div className={`relative flex max-h-[92dvh] w-full max-w-[620px] flex-col overflow-hidden rounded-t-3xl md:rounded-3xl ${panel}`}>
@@ -319,6 +320,7 @@ export const CommunityDetailModal: React.FC<Props> = ({ community, onClose, onOp
         </div>
       </div>
       {createEventOpen && <CreateEventModal onClose={() => setCreateEventOpen(false)} defaultCommunityId={community.id} lockCommunity />}
-    </>
+    </>,
+    document.body
   );
 };

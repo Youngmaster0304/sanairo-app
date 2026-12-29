@@ -428,16 +428,18 @@ export const ExploreView: React.FC = () => {
         )}
       </div>
 
-      {/* Create community — floating action on mobile, header button on desktop */}
-      <button
-        type="button"
-        onClick={() => setCreateCommunityOpen(true)}
-        aria-label="New community"
-        className="ripple-host fixed bottom-24 right-4 z-20 inline-flex items-center gap-1.5 rounded-full bg-[#0095F6] px-4 py-3 text-[13px] font-semibold text-white shadow-lg transition-colors hover:bg-[#0084DA] active:scale-95 lg:hidden"
-      >
-        <Plus className="h-4 w-4" />
-        Community
-      </button>
+      {/* Create community — floating action on mobile, Communities tab only */}
+      {tab === 'communities' && !searching && (
+        <button
+          type="button"
+          onClick={() => setCreateCommunityOpen(true)}
+          aria-label="New community"
+          className="ripple-host fixed bottom-24 right-4 z-20 inline-flex items-center gap-1.5 rounded-full bg-[#0095F6] px-4 py-3 text-[13px] font-semibold text-white shadow-lg transition-colors hover:bg-[#0084DA] active:scale-95 lg:hidden"
+        >
+          <Plus className="h-4 w-4" />
+          New community
+        </button>
+      )}
       <div className="mt-6 hidden justify-end lg:flex">
         <button
           type="button"

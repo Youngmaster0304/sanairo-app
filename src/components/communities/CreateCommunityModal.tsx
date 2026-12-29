@@ -1,4 +1,5 @@
 import React, { useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { X, ImagePlus, Users } from 'lucide-react';
 import { useUIStore } from '../../stores/useUIStore';
 import { useAuthStore } from '../../stores/useAuthStore';
@@ -48,7 +49,7 @@ export const CreateCommunityModal: React.FC<{ onClose: () => void }> = ({ onClos
     }
   };
 
-  return (
+  return createPortal(
     <div className="fixed inset-0 z-[78] flex items-end justify-center bg-black/70 md:items-center md:p-6">
       <div className={`flex max-h-[92dvh] w-full max-w-[520px] flex-col overflow-hidden rounded-t-3xl md:rounded-3xl ${isDarkMode ? 'bg-[#0D0D0D]' : 'bg-white'}`}>
         <div className={`flex shrink-0 items-center justify-between border-b px-4 py-3 ${hairline}`}>
@@ -88,6 +89,7 @@ export const CreateCommunityModal: React.FC<{ onClose: () => void }> = ({ onClos
           <button type="button" onClick={submit} disabled={createCommunity.isPending || uploading} className="flex-1 rounded-xl bg-[#0095F6] py-3 text-sm font-bold text-white shadow-[0_-6px_18px_rgba(0,0,0,0.15)] disabled:opacity-50">{createCommunity.isPending ? 'Creating…' : 'Create community'}</button>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 };

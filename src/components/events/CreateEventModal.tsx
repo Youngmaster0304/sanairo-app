@@ -1,4 +1,5 @@
 import React, { useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { X, ImagePlus, MapPin, Video, Users } from 'lucide-react';
 import { useUIStore } from '../../stores/useUIStore';
 import { useAuthStore } from '../../stores/useAuthStore';
@@ -99,7 +100,7 @@ export const CreateEventModal: React.FC<CreateEventModalProps> = ({
     }
   };
 
-  return (
+  return createPortal(
     <div className="fixed inset-0 z-[78] flex items-end justify-center bg-black/70 md:items-center md:p-6">
       <div className={`flex max-h-[92vh] w-full max-w-[520px] flex-col overflow-hidden rounded-t-3xl md:rounded-3xl ${isDarkMode ? 'bg-[#0D0D0D]' : 'bg-white'}`}>
         <div className={`flex shrink-0 items-center justify-between border-b px-4 py-3 ${hairline}`}>
@@ -262,6 +263,7 @@ export const CreateEventModal: React.FC<CreateEventModalProps> = ({
           </button>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 };
