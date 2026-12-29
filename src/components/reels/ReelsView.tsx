@@ -1,11 +1,12 @@
-﻿import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Heart, MessageCircle, Volume2, VolumeX, Film, Share2, Bookmark, MoreHorizontal, Plus, ArrowLeft, Repeat2, Play, Pause, RotateCcw, RotateCw } from 'lucide-react';
-import { useReelsPosts, useToggleLike, useToggleSave } from '../../hooks/useSupabase';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { Heart, MessageCircle, Volume2, VolumeX, Film, Plus, ArrowLeft, Repeat2, Play, Pause, RotateCcw, RotateCw, Send } from 'lucide-react';
+import { useReelsPosts, useToggleLike, useToggleSave, useToggleFollow, useToggleRepost, useFollowState } from '../../hooks/useSupabase';
 import { Avatar } from '../ui/Avatar';
 import { BufferingOverlay, Spinner } from '../ui/Spinner';
 import { PostActionsSheet } from '../feed/PostActionsSheet';
 import { sharePost } from '../../lib/share';
 import { useUIStore } from '../../stores/useUIStore';
+import { useAuthStore } from '../../stores/useAuthStore';
 import { PostWithAuthor } from '../../types';
 import { timeAgo } from '../../lib/time';
 import { videoPlaybackUrl, videoPosterUrl } from '../../lib/feedMedia';
@@ -133,9 +134,17 @@ const ReelItem: React.FC<{
 }> = ({ post, onOpenComments, muted, onToggleMute, onOpenProfile }) => {
   const like = useToggleLike();
   const toggleSave = useToggleSave();
+  const toggleRepost = useToggleRepost();
+  const toggleFollow = useToggleFollow();
   const { showToast } = useUIStore();
+  const myId = useAuthStore((s) => s.user?.id);
+  const { data: followState } = useFollowState(post.author_id);
+  const isOwnPost = !!myId && myId === post.author_id;
+  const isFollowing = !!followState?.isFollowing;
+  const isRequested = !!followState?.requested;
   const videoRef = useRef<HTMLVideoElement>(null);
   const sectionRef = useRef<HTMLElement>(null);
+  const seekBarRef = useRef<HTMLDivElement>(null);
   const [actionsOpen, setActionsOpen] = useState(false);
   const [buffering, setBuffering] = useState(true);
   const [captionExpanded, setCaptionExpanded] = useState(false);
@@ -144,11 +153,16 @@ const ReelItem: React.FC<{
   const [videoDuration, setVideoDuration] = useState(0);
   const [isPlaying, setIsPlaying] = useState(false);
   const [controlsVisible, setControlsVisible] = useState(false);
+  const [scrubbing, setScrubbing] = useState(false);
   const lastTapRef = useRef(0);
   const tapTimerRef = useRef<number | undefined>(undefined);
   const heartTimerRef = useRef<number | undefined>(undefined);
   const hideControlsTimerRef = useRef<number | undefined>(undefined);
-  const pointerDownRef = useRef<{ x: number; y: number } | null>(null);
+  const pointerDownRef = useRef<{ x: number; y: number; time: number } | null>(null);
+  // Active horizontal drag on the video (finger scrub). Null when not scrubbing.
+  const scrubRef = useRef<{ startTime: number; width: number; wasPlaying: boolean } | null>(null);
+  // Active drag on the bottom progress bar.
+  const barDragRef = useRef<{ wasPlaying: boolean } | null>(null);
   const isVideo = post.media_type === 'video';
 
   const seekTo = (time: number) => {
@@ -187,13 +201,51 @@ const ReelItem: React.FC<{
     revealControls();
   };
 
+  const seekFromBarX = (clientX: number) => {
+    const video = videoRef.current;
+    const bar = seekBarRef.current;
+    if (!video || !bar || !Number.isFinite(video.duration) || video.duration <= 0) return;
+    const rect = bar.getBoundingClientRect();
+    const ratio = Math.min(Math.max((clientX - rect.left) / (rect.width || 1), 0), 1);
+    const next = ratio * video.duration;
+    video.currentTime = next;
+    setVideoCurrentTime(next);
+  };
+
+  // Bottom progress bar: touch and drag to pick any time, like Instagram.
+  const handleSeekBarDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    const video = videoRef.current;
+    if (!video) return;
+    e.stopPropagation();
+    try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* ignore */ }
+    barDragRef.current = { wasPlaying: !video.paused };
+    video.pause();
+    setScrubbing(true);
+    setControlsVisible(false);
+    seekFromBarX(e.clientX);
+  };
+  const handleSeekBarMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!barDragRef.current) return;
+    e.stopPropagation();
+    seekFromBarX(e.clientX);
+  };
+  const handleSeekBarUp = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!barDragRef.current) return;
+    e.stopPropagation();
+    const wasPlaying = barDragRef.current.wasPlaying;
+    barDragRef.current = null;
+    setScrubbing(false);
+    const video = videoRef.current;
+    if (video && wasPlaying) void video.play().catch(() => {});
+  };
+
   // Double tap on the reel likes it; a single tap toggles playback. The
   // speaker button controls sound separately. Handlers live
   // on the section itself (no overlay), so every button on the reel stays
   // clickable. Taps that start on a control are ignored here.
   const isInteractiveTarget = (target: EventTarget | null) =>
     target instanceof Element &&
-    !!target.closest('button, a, input, textarea, select, [role="button"]');
+    !!target.closest('button, a, input, textarea, select, [role="button"], [role="slider"]');
 
   const handleReelPointerDown = (e: React.PointerEvent<HTMLElement>) => {
     if (isInteractiveTarget(e.target)) {
@@ -202,12 +254,66 @@ const ReelItem: React.FC<{
       lastTapRef.current = 0;
       return;
     }
-    pointerDownRef.current = { x: e.clientX, y: e.clientY };
+    pointerDownRef.current = {
+      x: e.clientX,
+      y: e.clientY,
+      time: videoRef.current?.currentTime ?? 0,
+    };
+  };
+
+  // Drag a finger left or right on the video to move to another time.
+  const handleReelPointerMove = (e: React.PointerEvent<HTMLElement>) => {
+    const start = pointerDownRef.current;
+    if (!start || isInteractiveTarget(e.target)) return;
+    const video = videoRef.current;
+    const section = sectionRef.current;
+    if (!video || !section || !Number.isFinite(video.duration) || video.duration <= 0) return;
+    const dx = e.clientX - start.x;
+    const dy = e.clientY - start.y;
+    if (!scrubRef.current) {
+      // Start only for a clear horizontal drag.
+      if (Math.abs(dx) < 10 || Math.abs(dx) <= Math.abs(dy)) return;
+      scrubRef.current = {
+        startTime: start.time,
+        width: section.clientWidth || 1,
+        wasPlaying: !video.paused,
+      };
+      window.clearTimeout(tapTimerRef.current);
+      lastTapRef.current = 0;
+      setControlsVisible(false);
+      setScrubbing(true);
+      video.pause();
+    }
+    const scrub = scrubRef.current;
+    const next = Math.min(
+      Math.max(scrub.startTime + (dx / scrub.width) * video.duration, 0),
+      video.duration
+    );
+    video.currentTime = next;
+    setVideoCurrentTime(next);
+  };
+
+  const cancelReelPointer = () => {
+    pointerDownRef.current = null;
+    const scrub = scrubRef.current;
+    if (!scrub) return;
+    scrubRef.current = null;
+    setScrubbing(false);
+    const video = videoRef.current;
+    if (video && scrub.wasPlaying) void video.play().catch(() => {});
   };
 
   const handleReelPointerUp = (e: React.PointerEvent<HTMLElement>) => {
     const start = pointerDownRef.current;
     pointerDownRef.current = null;
+    const scrub = scrubRef.current;
+    if (scrub) {
+      scrubRef.current = null;
+      setScrubbing(false);
+      const video = videoRef.current;
+      if (video && scrub.wasPlaying) void video.play().catch(() => {});
+      return;
+    }
     if (!start) return;
     if (isInteractiveTarget(e.target)) return;
     if (Math.hypot(e.clientX - start.x, e.clientY - start.y) > 14) return;
@@ -242,6 +348,8 @@ const ReelItem: React.FC<{
     if (authorUsername) onOpenProfile(authorUsername);
   };
   const poster = post.media_url ? videoPosterUrl(post.media_url) : null;
+  const progressPct =
+    videoDuration > 0 ? Math.min(100, Math.max(0, (videoCurrentTime / videoDuration) * 100)) : 0;
 
   // Keep the element's muted property in step with the shared preference.
   useEffect(() => {
@@ -296,10 +404,9 @@ const ReelItem: React.FC<{
       data-post-id={post.id}
       className="relative h-full w-full touch-pan-y snap-start overflow-hidden bg-[#05070B]"
       onPointerDown={handleReelPointerDown}
+      onPointerMove={handleReelPointerMove}
       onPointerUp={handleReelPointerUp}
-      onPointerCancel={() => {
-        pointerDownRef.current = null;
-      }}
+      onPointerCancel={cancelReelPointer}
     >
       {isVideo ? (
         <>
@@ -392,79 +499,59 @@ const ReelItem: React.FC<{
           <div
             role="group"
             aria-label="Reel playback controls"
-            className="pointer-events-auto flex w-full max-w-[320px] flex-col gap-2.5 rounded-2xl bg-black/65 px-4 py-3 text-white shadow-xl backdrop-blur-sm"
+            className="pointer-events-auto flex items-center justify-center gap-7 rounded-2xl bg-black/65 px-6 py-4 text-white shadow-xl backdrop-blur-sm"
           >
-            <div className="flex items-center justify-center gap-7">
-              <button
-                type="button"
-                onClick={() => skipBy(-5)}
-                aria-label="Skip back 5 seconds"
-                className="relative flex h-11 w-11 items-center justify-center rounded-full text-white transition-transform active:scale-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-white"
-              >
-                <RotateCcw className="h-7 w-7 stroke-[1.8]" />
-                <span className="absolute text-[9px] font-bold tabular-nums">5</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  toggleReelPlayback();
-                  revealControls();
-                }}
-                aria-label={isPlaying ? 'Pause reel' : 'Play reel'}
-                className="flex h-14 w-14 items-center justify-center rounded-full bg-white/15 text-white transition-transform active:scale-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-white"
-              >
-                {isPlaying ? <Pause className="h-7 w-7 fill-current" /> : <Play className="ml-0.5 h-7 w-7 fill-current" />}
-              </button>
-              <button
-                type="button"
-                onClick={() => skipBy(5)}
-                aria-label="Skip forward 5 seconds"
-                className="relative flex h-11 w-11 items-center justify-center rounded-full text-white transition-transform active:scale-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-white"
-              >
-                <RotateCw className="h-7 w-7 stroke-[1.8]" />
-                <span className="absolute text-[9px] font-bold tabular-nums">5</span>
-              </button>
-            </div>
-            <div className="flex items-center gap-2 text-[10px] font-medium tabular-nums">
-              <span aria-hidden="true">{formatMediaTime(videoCurrentTime)}</span>
-              <input
-                type="range"
-                min={0}
-                max={videoDuration || 1}
-                step={0.1}
-                value={videoDuration > 0 ? Math.min(videoCurrentTime, videoDuration) : 0}
-                disabled={videoDuration <= 0}
-                aria-label="Seek reel"
-                aria-valuetext={`${formatMediaTime(videoCurrentTime)} of ${formatMediaTime(videoDuration)}`}
-                className="h-5 min-w-0 flex-1 cursor-pointer accent-white disabled:cursor-not-allowed disabled:opacity-50"
-                onChange={(event) => {
-                  seekTo(Number(event.currentTarget.value));
-                  revealControls();
-                }}
-              />
-              <span aria-hidden="true">{formatMediaTime(videoDuration)}</span>
-            </div>
+            <button
+              type="button"
+              onClick={() => skipBy(-5)}
+              aria-label="Skip back 5 seconds"
+              className="relative flex h-11 w-11 items-center justify-center rounded-full text-white transition-transform active:scale-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-white"
+            >
+              <RotateCcw className="h-7 w-7 stroke-[1.8]" />
+              <span className="absolute text-[9px] font-bold tabular-nums">5</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                toggleReelPlayback();
+                revealControls();
+              }}
+              aria-label={isPlaying ? 'Pause reel' : 'Play reel'}
+              className="flex h-14 w-14 items-center justify-center rounded-full bg-white/15 text-white transition-transform active:scale-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-white"
+            >
+              {isPlaying ? <Pause className="h-7 w-7 fill-current" /> : <Play className="ml-0.5 h-7 w-7 fill-current" />}
+            </button>
+            <button
+              type="button"
+              onClick={() => skipBy(5)}
+              aria-label="Skip forward 5 seconds"
+              className="relative flex h-11 w-11 items-center justify-center rounded-full text-white transition-transform active:scale-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-white"
+            >
+              <RotateCw className="h-7 w-7 stroke-[1.8]" />
+              <span className="absolute text-[9px] font-bold tabular-nums">5</span>
+            </button>
           </div>
         </div>
       )}
 
-      {/* Author + caption */}
-      <div className={`absolute inset-x-0 bottom-0 px-4 ${isVideo ? 'pb-14' : 'pb-7'} pr-20 text-white`}>
+      {/* Author + caption — laid out like Instagram: avatar, username and
+          Follow on one line, caption under it. */}
+      <div className={`absolute inset-x-0 bottom-0 z-20 px-3.5 ${isVideo ? 'pb-4' : 'pb-6'} text-white`}>
         {post.is_reposted_by_user && (
           <div className="mb-2 inline-flex items-center gap-1.5 rounded-full bg-black/55 px-2.5 py-1 text-[10.5px] font-bold text-[#3DDC84]">
             <Repeat2 className="h-3.5 w-3.5" />
             Reposted by you
           </div>
         )}
-        <div className="mb-2.5 flex items-center gap-2.5">
+        <div className="mb-2 flex items-center gap-2.5">
           <button
             type="button"
             aria-label={authorUsername ? `View ${authorUsername}'s profile` : 'Profile unavailable'}
             disabled={!authorUsername}
             onClick={openAuthorProfile}
-            className="rounded-full transition-transform active:scale-95 disabled:cursor-default"
+            className="shrink-0 rounded-full bg-gradient-to-tr from-[#FEDA75] via-[#D62976] to-[#962FBF] p-[2px] transition-transform active:scale-95 disabled:cursor-default"
           >
-            <span className="block rounded-full ring-1 ring-white/25">
+            <span className="block overflow-hidden rounded-full border-2 border-black">
               <Avatar src={post.author.avatar_url} alt={authorUsername || 'Member'} size="sm" />
             </span>
           </button>
@@ -472,17 +559,42 @@ const ReelItem: React.FC<{
             type="button"
             onClick={openAuthorProfile}
             disabled={!authorUsername}
-            className="text-left text-[13.5px] font-bold tracking-[-0.01em] transition-opacity hover:opacity-80 active:opacity-70 disabled:cursor-default"
+            className="min-w-0 truncate text-left text-[13.5px] font-semibold tracking-[-0.01em] transition-opacity hover:opacity-80 active:opacity-70 disabled:cursor-default"
           >
             {authorUsername || 'Sanairo member'}
           </button>
-          <span className="rounded-full bg-white/10 px-2 py-0.5 text-[10px] font-semibold text-white/70">
-            {timeAgo(post.created_at)}
-          </span>
+          <span className="shrink-0 text-[11.5px] font-medium text-white/60">{timeAgo(post.created_at)}</span>
+          {!isOwnPost && authorUsername && (
+            <button
+              type="button"
+              disabled={toggleFollow.isPending}
+              onClick={() => {
+                toggleFollow.mutate(
+                  { authorId: post.author_id, isFollowing, isRequested },
+                  {
+                    onSuccess: (result) => {
+                      if (result === 'following') showToast(`Following @${authorUsername}`);
+                      else if (result === 'requested') showToast('Follow request sent');
+                      else if (result === 'unfollowed') showToast(`Unfollowed @${authorUsername}`);
+                      else showToast('Follow request cancelled');
+                    },
+                    onError: () => showToast('Could not update follow. Try again.'),
+                  }
+                );
+              }}
+              className={`shrink-0 rounded-lg border px-3 py-1 text-[12.5px] font-semibold transition-colors active:scale-95 disabled:opacity-60 ${
+                isFollowing || isRequested
+                  ? 'border-white/25 bg-white/10 text-white'
+                  : 'border-white/70 bg-transparent text-white'
+              }`}
+            >
+              {isRequested ? 'Requested' : isFollowing ? 'Following' : 'Follow'}
+            </button>
+          )}
         </div>
         {post.caption &&
           (captionExpanded ? (
-            <div className="no-scrollbar max-h-[42vh] overflow-y-auto pr-1">
+            <div className="no-scrollbar max-h-[42vh] overflow-y-auto pr-14">
               <p className="whitespace-pre-wrap text-[13.5px] leading-relaxed text-white/95 [text-shadow:0_1px_6px_rgba(0,0,0,0.5)]">{post.caption}</p>
               <button
                 type="button"
@@ -495,7 +607,7 @@ const ReelItem: React.FC<{
               </button>
             </div>
           ) : (
-            <p className="text-[13.5px] leading-relaxed text-white/95 [text-shadow:0_1px_6px_rgba(0,0,0,0.5)]">
+            <p className="pr-14 text-[13.5px] leading-relaxed text-white/95 [text-shadow:0_1px_6px_rgba(0,0,0,0.5)]">
               <span className="line-clamp-2">{post.caption}</span>
               {post.caption.length > 90 && (
                 <button
@@ -524,18 +636,19 @@ const ReelItem: React.FC<{
         ) : null}
       </div>
 
-      {/* Actions — a compact stack in the bottom-right corner, like Instagram */}
-      <div className="absolute bottom-5 right-3 z-20 flex flex-col items-center gap-1.5 text-white">
+      {/* Actions — Instagram order: like, comment, repost, send, save, more. */}
+      <div className="absolute bottom-6 right-2.5 z-20 flex flex-col items-center gap-3 text-white">
         <button
           type="button"
           onClick={() => like.mutate({ postId: post.id, isLiked: !!post.is_liked_by_user })}
-          aria-label="Like reel"
+          aria-label={post.is_liked_by_user ? 'Unlike reel' : 'Like reel'}
+          aria-pressed={!!post.is_liked_by_user}
           className="flex flex-col items-center"
         >
-          <span className="flex h-10 w-10 items-center justify-center transition-transform active:scale-90">
+          <span className="flex h-9 w-9 items-center justify-center transition-transform active:scale-90">
             <Heart
               className={`h-[26px] w-[26px] drop-shadow-[0_1px_4px_rgba(0,0,0,0.6)] transition-transform ${
-                post.is_liked_by_user ? 'scale-110 fill-[#FF2E88] stroke-[#FF2E88]' : 'fill-transparent stroke-white stroke-[1.9]'
+                post.is_liked_by_user ? 'scale-110 fill-[#FF3040] stroke-[#FF3040]' : 'fill-transparent stroke-white stroke-[1.8]'
               }`}
             />
           </span>
@@ -548,10 +661,35 @@ const ReelItem: React.FC<{
           aria-label="Comment on reel"
           className="flex flex-col items-center"
         >
-          <span className="flex h-10 w-10 items-center justify-center transition-transform active:scale-90">
-            <MessageCircle className="h-[25px] w-[25px] stroke-white stroke-[1.9] drop-shadow-[0_1px_4px_rgba(0,0,0,0.6)]" />
+          <span className="flex h-9 w-9 items-center justify-center transition-transform active:scale-90">
+            <MessageCircle className="h-[25px] w-[25px] fill-transparent stroke-white stroke-[1.8] drop-shadow-[0_1px_4px_rgba(0,0,0,0.6)]" />
           </span>
           <span className="text-[11px] font-bold leading-none [text-shadow:0_1px_4px_rgba(0,0,0,0.7)]">{post.comment_count || 0}</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => {
+            const wasReposted = !!post.is_reposted_by_user;
+            toggleRepost.mutate(
+              { postId: post.id, isReposted: wasReposted },
+              {
+                onSuccess: () => showToast(wasReposted ? 'Repost removed' : 'Reposted to your followers'),
+                onError: () => showToast('Could not repost. Try again.'),
+              }
+            );
+          }}
+          aria-label={post.is_reposted_by_user ? 'Undo repost' : 'Repost reel'}
+          aria-pressed={!!post.is_reposted_by_user}
+          className="flex flex-col items-center"
+        >
+          <span className="flex h-9 w-9 items-center justify-center transition-transform active:scale-90">
+            <Repeat2
+              className={`h-[26px] w-[26px] drop-shadow-[0_1px_4px_rgba(0,0,0,0.6)] ${
+                post.is_reposted_by_user ? 'stroke-[#3DDC84]' : 'stroke-white'
+              } stroke-[1.8]`}
+            />
+          </span>
         </button>
 
         <button
@@ -562,9 +700,9 @@ const ReelItem: React.FC<{
             else if (outcome === 'failed') showToast('Could not share this reel');
           }}
           aria-label="Share reel"
-          className="flex h-10 w-10 items-center justify-center transition-transform active:scale-90"
+          className="flex h-9 w-9 items-center justify-center transition-transform active:scale-90"
         >
-          <Share2 className="h-[24px] w-[24px] stroke-white stroke-[1.9] drop-shadow-[0_1px_4px_rgba(0,0,0,0.6)]" />
+          <Send className="h-[23px] w-[23px] stroke-white stroke-[1.8] drop-shadow-[0_1px_4px_rgba(0,0,0,0.6)]" />
         </button>
 
         <button
@@ -575,26 +713,78 @@ const ReelItem: React.FC<{
           }}
           aria-label={post.is_saved_by_user ? 'Remove from saved' : 'Save reel'}
           aria-pressed={!!post.is_saved_by_user}
-          className="flex h-10 w-10 items-center justify-center transition-transform active:scale-90"
+          className="flex h-9 w-9 items-center justify-center transition-transform active:scale-90"
         >
-          <Bookmark
-            className={`h-[24px] w-[24px] drop-shadow-[0_1px_4px_rgba(0,0,0,0.6)] ${
-              post.is_saved_by_user ? 'fill-white stroke-white' : 'fill-transparent stroke-white stroke-[1.9]'
-            }`}
-          />
+          <BookmarkIcon filled={!!post.is_saved_by_user} />
         </button>
 
         <button
           type="button"
           onClick={() => setActionsOpen(true)}
           aria-label="More reel options"
-          className="flex h-10 w-10 items-center justify-center transition-transform active:scale-90"
+          className="flex h-9 w-9 items-center justify-center transition-transform active:scale-90"
         >
-          <MoreHorizontal className="h-[24px] w-[24px] stroke-white drop-shadow-[0_1px_4px_rgba(0,0,0,0.6)]" />
+          <svg
+            viewBox="0 0 24 24"
+            aria-hidden="true"
+            className="h-[23px] w-[23px] fill-none stroke-white stroke-[2] drop-shadow-[0_1px_4px_rgba(0,0,0,0.6)]"
+          >
+            <path d="M4 7h16M8 12h12M12 17h8" strokeLinecap="round" />
+          </svg>
         </button>
       </div>
+
+      {/* Instagram-style progress bar at the very bottom: drag with a finger
+          to jump to any time. */}
+      {isVideo && (
+        <>
+          {scrubbing && (
+            <div className="pointer-events-none absolute inset-x-0 bottom-7 z-30 flex justify-center">
+              <span className="rounded-full bg-black/70 px-2.5 py-1 text-[11px] font-semibold tabular-nums text-white">
+                {formatMediaTime(videoCurrentTime)} / {formatMediaTime(videoDuration)}
+              </span>
+            </div>
+          )}
+          <div
+            ref={seekBarRef}
+            role="slider"
+            aria-label="Reel progress"
+            aria-valuemin={0}
+            aria-valuemax={Math.round(videoDuration || 0)}
+            aria-valuenow={Math.round(videoCurrentTime || 0)}
+            aria-valuetext={`${formatMediaTime(videoCurrentTime)} of ${formatMediaTime(videoDuration)}`}
+            onPointerDown={handleSeekBarDown}
+            onPointerMove={handleSeekBarMove}
+            onPointerUp={handleSeekBarUp}
+            onPointerCancel={handleSeekBarUp}
+            className="absolute inset-x-0 bottom-0 z-30 flex h-4 touch-none items-end"
+          >
+            <div className="relative h-[3px] w-full bg-white/30">
+              <div className="absolute inset-y-0 left-0 bg-white" style={{ width: `${progressPct}%` }} />
+              {scrubbing && (
+                <span
+                  className="absolute top-1/2 h-3.5 w-3.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-white shadow"
+                  style={{ left: `${progressPct}%` }}
+                />
+              )}
+            </div>
+          </div>
+        </>
+      )}
 
       <PostActionsSheet post={post} open={actionsOpen} onClose={() => setActionsOpen(false)} />
     </section>
   );
 };
+
+const BookmarkIcon: React.FC<{ filled: boolean }> = ({ filled }) => (
+  <svg
+    viewBox="0 0 24 24"
+    aria-hidden="true"
+    className={`h-[23px] w-[23px] drop-shadow-[0_1px_4px_rgba(0,0,0,0.6)] ${
+      filled ? 'fill-white stroke-white' : 'fill-none stroke-white'
+    } stroke-[1.8]`}
+  >
+    <path d="M6 3h12a1 1 0 0 1 1 1v17l-7-4-7 4V4a1 1 0 0 1 1-1z" strokeLinejoin="round" />
+  </svg>
+);

@@ -2008,6 +2008,27 @@ export function useCreateCommunity() {
 }
 
 export function useCommunityPosts(communityId: string | null) {
+  const queryClient = useQueryClient();
+
+  // Group chat: new messages appear for every member without a reload.
+  // Polling below is the fallback where realtime is not enabled.
+  useEffect(() => {
+    if (!communityId) return;
+    const channel = supabase
+      .channel(`community-${communityId}-${Math.random().toString(36).slice(2)}`)
+      .on(
+        'postgres_changes',
+        { event: 'INSERT', schema: 'public', table: 'community_posts', filter: `community_id=eq.${communityId}` },
+        () => {
+          queryClient.invalidateQueries({ queryKey: ['community-posts', communityId] });
+        }
+      )
+      .subscribe();
+    return () => {
+      supabase.removeChannel(channel);
+    };
+  }, [communityId, queryClient]);
+
   return useQuery({
     queryKey: ['community-posts', communityId],
     enabled: !!communityId,
@@ -2018,7 +2039,7 @@ export function useCommunityPosts(communityId: string | null) {
         .select('*')
         .eq('community_id', communityId)
         .order('created_at', { ascending: true })
-        .limit(100);
+        .limit(300);
       if (error || !data) return [];
 
       const ids = [...new Set(data.map((p) => p.author_id))];
@@ -2029,7 +2050,109 @@ export function useCommunityPosts(communityId: string | null) {
 
       return data.map((p) => ({ ...(p as CommunityPost), author: map.get(p.author_id) || null }));
     },
+    staleTime: 10_000,
+    refetchInterval: 10_000,
+  });
+}
+
+export interface CommunityMemberEntry {
+  user_id: string;
+  role: 'member' | 'moderator' | 'owner';
+  joined_at: string;
+  profile: { id: string; username: string; display_name: string | null; avatar_url: string | null } | null;
+}
+
+/** Everyone in a community group, with profile details for the member list. */
+export function useCommunityMembers(communityId: string | null) {
+  return useQuery({
+    queryKey: ['community-members', communityId],
+    enabled: !!communityId,
+    queryFn: async (): Promise<CommunityMemberEntry[]> => {
+      if (!communityId) return [];
+      const { data, error } = await supabase
+        .from('community_members')
+        .select('user_id, role, joined_at')
+        .eq('community_id', communityId)
+        .order('joined_at', { ascending: true });
+      if (error || !data) return [];
+
+      const ids = [...new Set(data.map((m) => m.user_id))];
+      const { data: profiles } = ids.length
+        ? await supabase.from('profiles').select('id, username, display_name, avatar_url').in('id', ids)
+        : { data: [] as any[] };
+      const map = new Map((profiles || []).map((p: any) => [p.id, p]));
+
+      return data.map((m: any) => ({
+        user_id: m.user_id,
+        role: m.role || 'member',
+        joined_at: m.joined_at,
+        profile: map.get(m.user_id) || null,
+      }));
+    },
     staleTime: 15_000,
+  });
+}
+
+/** Group admin removes a member from the group (like removing from a WhatsApp group). */
+export function useRemoveCommunityMember() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ communityId, userId }: { communityId: string; userId: string }) => {
+      const { error } = await supabase
+        .from('community_members')
+        .delete()
+        .eq('community_id', communityId)
+        .eq('user_id', userId);
+      if (error) throw error;
+    },
+    onSettled: (_r, _e, vars) => {
+      queryClient.invalidateQueries({ queryKey: ['community-members', vars.communityId] });
+      queryClient.invalidateQueries({ queryKey: ['communities'] });
+    },
+  });
+}
+
+/** Group admin blocks a member: removes them and stops them from joining again. */
+export function useBlockCommunityMember() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ communityId, userId }: { communityId: string; userId: string }) => {
+      const { data: { user } } = await supabase.auth.getUser();
+      if (!user) throw new Error('Not authenticated');
+      const { error: blockError } = await supabase
+        .from('community_blocks')
+        .upsert({ community_id: communityId, user_id: userId, blocked_by: user.id });
+      if (blockError) throw blockError;
+      const { error: removeError } = await supabase
+        .from('community_members')
+        .delete()
+        .eq('community_id', communityId)
+        .eq('user_id', userId);
+      if (removeError) throw removeError;
+    },
+    onSettled: (_r, _e, vars) => {
+      queryClient.invalidateQueries({ queryKey: ['community-members', vars.communityId] });
+      queryClient.invalidateQueries({ queryKey: ['communities'] });
+      queryClient.invalidateQueries({ queryKey: ['community-blocks', vars.communityId] });
+    },
+  });
+}
+
+/** People blocked from a community (visible to the group admin). */
+export function useCommunityBlocks(communityId: string | null) {
+  return useQuery({
+    queryKey: ['community-blocks', communityId],
+    enabled: !!communityId,
+    queryFn: async (): Promise<{ user_id: string; created_at: string }[]> => {
+      if (!communityId) return [];
+      const { data, error } = await supabase
+        .from('community_blocks')
+        .select('user_id, created_at')
+        .eq('community_id', communityId);
+      if (error || !data) return [];
+      return data as { user_id: string; created_at: string }[];
+    },
+    staleTime: 30_000,
   });
 }
 

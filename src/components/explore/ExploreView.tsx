@@ -314,6 +314,14 @@ export const ExploreView: React.FC = () => {
                   {communities.length} {communities.length === 1 ? 'community' : 'communities'}
                 </span>
               )}
+              <button
+                type="button"
+                onClick={() => setCreateCommunityOpen(true)}
+                className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[#0095F6] px-3 py-1.5 text-[12px] font-semibold text-white transition-colors hover:bg-[#0084DA] active:scale-95"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                New community
+              </button>
             </div>
 
             <div className="mt-3">
