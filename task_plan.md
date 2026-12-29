@@ -476,4 +476,4 @@ User asks (Dec 24): "why am i unable to see rakesh or other people reels and if 
 - Verified on emulator WebView (debug build) and local web build before this build.
 - Rebuilt release APK with `npm run android:sync:prod` + `gradlew assembleRelease`; zipalign + apksigner (v2/v3 verify OK, same debug distribution cert). `aapt`: versionCode 48 / versionName 1.9.4, `POST_NOTIFICATIONS` present. Bundle contains "Tap to unmute".
 - APK 7,871,781 bytes, SHA-256 `2e3a66d6664ac5afee3599963ef1c92ab6f396cea39947d5bae52e0a6564e955`; copied to `C:\Users\Abhinav\Desktop\Sanairo-Production.apk`.
-- Not done: emulator install (no device attached), git commit/push, gh-pages deploy, GitHub release.
+- Shipped Dec 29: main `e8bb45a` (code) + `a0cbd1c` (docs); gh-pages `1aeaa47` (Pages build `built`, live bundle `assets/index-DWhnYCSX.js` HTTP 200 and contains "Tap to unmute"); release v1.9.4 https://github.com/Youngmaster0304/sanairo/releases/tag/v1.9.4 with `Sanairo-Production.apk` (7,871,781 bytes, GitHub digest matches SHA-256 `2e3a66d6664ac5afee3599963ef1c92ab6f396cea39947d5bae52e0a6564e955`); Desktop copy updated.
