@@ -1,6 +1,6 @@
 ﻿import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Heart, MessageCircle, Volume2, VolumeX, Film, Share2, Bookmark, MoreHorizontal, Plus, ArrowLeft, Repeat2, Play, Pause } from 'lucide-react';
-import { useReelsPosts, useToggleLike, useToggleRepost, useToggleSave } from '../../hooks/useSupabase';
+import { Heart, MessageCircle, Volume2, VolumeX, Film, Share2, Bookmark, MoreHorizontal, Plus, ArrowLeft, Repeat2, Play, Pause, RotateCcw, RotateCw } from 'lucide-react';
+import { useReelsPosts, useToggleLike, useToggleSave } from '../../hooks/useSupabase';
 import { Avatar } from '../ui/Avatar';
 import { BufferingOverlay, Spinner } from '../ui/Spinner';
 import { PostActionsSheet } from '../feed/PostActionsSheet';
@@ -133,7 +133,6 @@ const ReelItem: React.FC<{
 }> = ({ post, onOpenComments, muted, onToggleMute, onOpenProfile }) => {
   const like = useToggleLike();
   const toggleSave = useToggleSave();
-  const toggleRepost = useToggleRepost();
   const { showToast } = useUIStore();
   const videoRef = useRef<HTMLVideoElement>(null);
   const sectionRef = useRef<HTMLElement>(null);
@@ -144,9 +143,11 @@ const ReelItem: React.FC<{
   const [videoCurrentTime, setVideoCurrentTime] = useState(0);
   const [videoDuration, setVideoDuration] = useState(0);
   const [isPlaying, setIsPlaying] = useState(false);
+  const [controlsVisible, setControlsVisible] = useState(false);
   const lastTapRef = useRef(0);
   const tapTimerRef = useRef<number | undefined>(undefined);
   const heartTimerRef = useRef<number | undefined>(undefined);
+  const hideControlsTimerRef = useRef<number | undefined>(undefined);
   const pointerDownRef = useRef<{ x: number; y: number } | null>(null);
   const isVideo = post.media_type === 'video';
 
@@ -163,6 +164,12 @@ const ReelItem: React.FC<{
     if (Number.isFinite(video.duration)) setVideoDuration(video.duration);
   };
 
+  const revealControls = useCallback(() => {
+    setControlsVisible(true);
+    window.clearTimeout(hideControlsTimerRef.current);
+    hideControlsTimerRef.current = window.setTimeout(() => setControlsVisible(false), 3200);
+  }, []);
+
   const toggleReelPlayback = () => {
     const video = videoRef.current;
     if (!video) return;
@@ -171,6 +178,13 @@ const ReelItem: React.FC<{
     } else {
       video.pause();
     }
+  };
+
+  const skipBy = (delta: number) => {
+    const video = videoRef.current;
+    if (!video) return;
+    seekTo((video.currentTime || 0) + delta);
+    revealControls();
   };
 
   // Double tap on the reel likes it; a single tap toggles playback. The
@@ -209,7 +223,9 @@ const ReelItem: React.FC<{
     }
     lastTapRef.current = now;
     window.clearTimeout(tapTimerRef.current);
-    // Wait briefly for a possible second tap before treating it as a single.
+    // Show the hidden playback controls on tap, and wait briefly for a
+    // possible second tap before treating it as a single-tap play/pause.
+    revealControls();
     tapTimerRef.current = window.setTimeout(toggleReelPlayback, 260);
   };
 
@@ -217,6 +233,7 @@ const ReelItem: React.FC<{
     () => () => {
       window.clearTimeout(tapTimerRef.current);
       window.clearTimeout(heartTimerRef.current);
+      window.clearTimeout(hideControlsTimerRef.current);
     },
     []
   );
@@ -261,6 +278,7 @@ const ReelItem: React.FC<{
             video.play().catch(() => {});
           } else {
             video.pause();
+            setControlsVisible(false);
           }
         }
       },
@@ -367,34 +385,66 @@ const ReelItem: React.FC<{
         </>
       )}
 
-      {isVideo && (
-        <div
-          role="group"
-          aria-label="Reel playback controls"
-          className="absolute inset-x-4 bottom-3 z-30 flex items-center gap-2 rounded-full bg-black/55 px-3 py-1.5 text-[10px] font-medium tabular-nums text-white shadow-lg"
-        >
-          <button
-            type="button"
-            onClick={toggleReelPlayback}
-            aria-label={isPlaying ? 'Pause reel' : 'Play reel'}
-            className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-white transition-colors hover:bg-white/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-white"
+      {/* Playback controls stay hidden like Instagram. A tap on the reel
+          shows them briefly, then they fade away again. */}
+      {isVideo && controlsVisible && (
+        <div className="pointer-events-none absolute inset-x-0 top-1/2 z-30 flex -translate-y-1/2 justify-center px-4">
+          <div
+            role="group"
+            aria-label="Reel playback controls"
+            className="pointer-events-auto flex w-full max-w-[320px] flex-col gap-2.5 rounded-2xl bg-black/65 px-4 py-3 text-white shadow-xl backdrop-blur-sm"
           >
-            {isPlaying ? <Pause className="h-4 w-4 fill-current" /> : <Play className="h-4 w-4 fill-current" />}
-          </button>
-          <span aria-hidden="true">{formatMediaTime(videoCurrentTime)}</span>
-          <input
-            type="range"
-            min={0}
-            max={videoDuration || 1}
-            step={0.1}
-            value={videoDuration > 0 ? Math.min(videoCurrentTime, videoDuration) : 0}
-            disabled={videoDuration <= 0}
-            aria-label="Seek reel"
-            aria-valuetext={`${formatMediaTime(videoCurrentTime)} of ${formatMediaTime(videoDuration)}`}
-            className="h-5 min-w-0 flex-1 cursor-pointer accent-white disabled:cursor-not-allowed disabled:opacity-50"
-            onChange={(event) => seekTo(Number(event.currentTarget.value))}
-          />
-          <span aria-hidden="true">{formatMediaTime(videoDuration)}</span>
+            <div className="flex items-center justify-center gap-7">
+              <button
+                type="button"
+                onClick={() => skipBy(-5)}
+                aria-label="Skip back 5 seconds"
+                className="relative flex h-11 w-11 items-center justify-center rounded-full text-white transition-transform active:scale-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-white"
+              >
+                <RotateCcw className="h-7 w-7 stroke-[1.8]" />
+                <span className="absolute text-[9px] font-bold tabular-nums">5</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  toggleReelPlayback();
+                  revealControls();
+                }}
+                aria-label={isPlaying ? 'Pause reel' : 'Play reel'}
+                className="flex h-14 w-14 items-center justify-center rounded-full bg-white/15 text-white transition-transform active:scale-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-white"
+              >
+                {isPlaying ? <Pause className="h-7 w-7 fill-current" /> : <Play className="ml-0.5 h-7 w-7 fill-current" />}
+              </button>
+              <button
+                type="button"
+                onClick={() => skipBy(5)}
+                aria-label="Skip forward 5 seconds"
+                className="relative flex h-11 w-11 items-center justify-center rounded-full text-white transition-transform active:scale-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-white"
+              >
+                <RotateCw className="h-7 w-7 stroke-[1.8]" />
+                <span className="absolute text-[9px] font-bold tabular-nums">5</span>
+              </button>
+            </div>
+            <div className="flex items-center gap-2 text-[10px] font-medium tabular-nums">
+              <span aria-hidden="true">{formatMediaTime(videoCurrentTime)}</span>
+              <input
+                type="range"
+                min={0}
+                max={videoDuration || 1}
+                step={0.1}
+                value={videoDuration > 0 ? Math.min(videoCurrentTime, videoDuration) : 0}
+                disabled={videoDuration <= 0}
+                aria-label="Seek reel"
+                aria-valuetext={`${formatMediaTime(videoCurrentTime)} of ${formatMediaTime(videoDuration)}`}
+                className="h-5 min-w-0 flex-1 cursor-pointer accent-white disabled:cursor-not-allowed disabled:opacity-50"
+                onChange={(event) => {
+                  seekTo(Number(event.currentTarget.value));
+                  revealControls();
+                }}
+              />
+              <span aria-hidden="true">{formatMediaTime(videoDuration)}</span>
+            </div>
+          </div>
         </div>
       )}
 
@@ -474,34 +524,34 @@ const ReelItem: React.FC<{
         ) : null}
       </div>
 
-      {/* Actions */}
-      <div className="absolute bottom-20 right-4 flex flex-col items-center gap-3.5 text-white">
+      {/* Actions — a compact stack in the bottom-right corner, like Instagram */}
+      <div className="absolute bottom-5 right-3 z-20 flex flex-col items-center gap-1.5 text-white">
         <button
           type="button"
           onClick={() => like.mutate({ postId: post.id, isLiked: !!post.is_liked_by_user })}
           aria-label="Like reel"
-          className="flex flex-col items-center gap-1"
+          className="flex flex-col items-center"
         >
-          <span className="flex h-11 w-11 items-center justify-center rounded-full bg-black/50 transition-transform active:scale-90">
+          <span className="flex h-10 w-10 items-center justify-center transition-transform active:scale-90">
             <Heart
-              className={`h-[23px] w-[23px] transition-transform ${
-                post.is_liked_by_user ? 'scale-110 fill-[#FF2E88] stroke-[#FF2E88]' : 'fill-transparent stroke-[1.9]'
+              className={`h-[26px] w-[26px] drop-shadow-[0_1px_4px_rgba(0,0,0,0.6)] transition-transform ${
+                post.is_liked_by_user ? 'scale-110 fill-[#FF2E88] stroke-[#FF2E88]' : 'fill-transparent stroke-white stroke-[1.9]'
               }`}
             />
           </span>
-          <span className="text-[11px] font-bold [text-shadow:0_1px_4px_rgba(0,0,0,0.7)]">{post.like_count || 0}</span>
+          <span className="text-[11px] font-bold leading-none [text-shadow:0_1px_4px_rgba(0,0,0,0.7)]">{post.like_count || 0}</span>
         </button>
 
         <button
           type="button"
           onClick={() => onOpenComments(post.id)}
           aria-label="Comment on reel"
-          className="flex flex-col items-center gap-1"
+          className="flex flex-col items-center"
         >
-          <span className="flex h-11 w-11 items-center justify-center rounded-full bg-black/50 transition-transform active:scale-90">
-            <MessageCircle className="h-[22px] w-[22px] stroke-[1.9]" />
+          <span className="flex h-10 w-10 items-center justify-center transition-transform active:scale-90">
+            <MessageCircle className="h-[25px] w-[25px] stroke-white stroke-[1.9] drop-shadow-[0_1px_4px_rgba(0,0,0,0.6)]" />
           </span>
-          <span className="text-[11px] font-bold [text-shadow:0_1px_4px_rgba(0,0,0,0.7)]">{post.comment_count || 0}</span>
+          <span className="text-[11px] font-bold leading-none [text-shadow:0_1px_4px_rgba(0,0,0,0.7)]">{post.comment_count || 0}</span>
         </button>
 
         <button
@@ -512,38 +562,9 @@ const ReelItem: React.FC<{
             else if (outcome === 'failed') showToast('Could not share this reel');
           }}
           aria-label="Share reel"
-          className="flex flex-col items-center gap-1"
+          className="flex h-10 w-10 items-center justify-center transition-transform active:scale-90"
         >
-          <span className="flex h-11 w-11 items-center justify-center rounded-full bg-black/50 transition-transform active:scale-90">
-            <Share2 className="h-[20px] w-[20px] stroke-[1.9]" />
-          </span>
-          <span className="text-[10.5px] font-semibold [text-shadow:0_1px_4px_rgba(0,0,0,0.7)]">Share</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => {
-            const wasReposted = !!post.is_reposted_by_user;
-            toggleRepost.mutate(
-              { postId: post.id, isReposted: wasReposted },
-              { onError: () => showToast('Could not update repost. Try again.') }
-            );
-            showToast(wasReposted ? 'Repost removed' : 'Reposted to your followers');
-          }}
-          aria-label={post.is_reposted_by_user ? 'Undo repost' : 'Repost reel'}
-          aria-pressed={!!post.is_reposted_by_user}
-          className="flex flex-col items-center gap-1"
-        >
-          <span
-            className={`flex h-11 w-11 items-center justify-center rounded-full transition-transform active:scale-90 ${
-              post.is_reposted_by_user ? 'bg-[#3DDC84]/25 text-[#3DDC84]' : 'bg-black/50 text-white'
-            }`}
-          >
-            <Repeat2 className={`h-[22px] w-[22px] ${post.is_reposted_by_user ? 'stroke-[2.4]' : 'stroke-[1.9]'}`} />
-          </span>
-          <span className="text-[10.5px] font-semibold [text-shadow:0_1px_4px_rgba(0,0,0,0.7)]">
-            {post.is_reposted_by_user ? 'Reposted' : 'Repost'}
-          </span>
+          <Share2 className="h-[24px] w-[24px] stroke-white stroke-[1.9] drop-shadow-[0_1px_4px_rgba(0,0,0,0.6)]" />
         </button>
 
         <button
@@ -554,28 +575,22 @@ const ReelItem: React.FC<{
           }}
           aria-label={post.is_saved_by_user ? 'Remove from saved' : 'Save reel'}
           aria-pressed={!!post.is_saved_by_user}
-          className="flex flex-col items-center gap-1"
+          className="flex h-10 w-10 items-center justify-center transition-transform active:scale-90"
         >
-          <span className="flex h-11 w-11 items-center justify-center rounded-full bg-black/50 transition-transform active:scale-90">
-            <Bookmark
-              className={`h-[21px] w-[21px] stroke-[1.9] ${
-                post.is_saved_by_user ? 'fill-[#0095F6] stroke-[#0095F6]' : ''
-              }`}
-            />
-          </span>
-          <span className="text-[10.5px] font-semibold [text-shadow:0_1px_4px_rgba(0,0,0,0.7)]">Save</span>
+          <Bookmark
+            className={`h-[24px] w-[24px] drop-shadow-[0_1px_4px_rgba(0,0,0,0.6)] ${
+              post.is_saved_by_user ? 'fill-white stroke-white' : 'fill-transparent stroke-white stroke-[1.9]'
+            }`}
+          />
         </button>
 
         <button
           type="button"
           onClick={() => setActionsOpen(true)}
           aria-label="More reel options"
-          className="flex flex-col items-center gap-1"
+          className="flex h-10 w-10 items-center justify-center transition-transform active:scale-90"
         >
-          <span className="flex h-11 w-11 items-center justify-center rounded-full bg-black/50 transition-transform active:scale-90">
-            <MoreHorizontal className="h-[21px] w-[21px]" />
-          </span>
-          <span className="text-[10.5px] font-semibold [text-shadow:0_1px_4px_rgba(0,0,0,0.7)]">More</span>
+          <MoreHorizontal className="h-[24px] w-[24px] stroke-white drop-shadow-[0_1px_4px_rgba(0,0,0,0.6)]" />
         </button>
       </div>
 

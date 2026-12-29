@@ -18,6 +18,47 @@ function normalise(value: string | null | undefined): string {
     .trim();
 }
 
+/** True when `a` and `b` differ by at most one typo (insert, delete, change or
+ * swap of two adjacent letters). Used for forgiving name search like Instagram:
+ * "rakseh" still finds "Rakesh". */
+function withinOneEdit(a: string, b: string): boolean {
+  if (a === b) return true;
+  const la = a.length;
+  const lb = b.length;
+  if (Math.abs(la - lb) > 1) return false;
+  if (la === lb) {
+    // One changed letter, or two adjacent letters swapped.
+    const diffs: number[] = [];
+    for (let i = 0; i < la; i++) {
+      if (a[i] !== b[i]) diffs.push(i);
+      if (diffs.length > 2) return false;
+    }
+    if (diffs.length === 1) return true;
+    return (
+      diffs.length === 2 &&
+      diffs[1] === diffs[0] + 1 &&
+      a[diffs[0]] === b[diffs[1]] &&
+      a[diffs[1]] === b[diffs[0]]
+    );
+  }
+  // One missing or extra letter.
+  const [short, long] = la < lb ? [a, b] : [b, a];
+  let i = 0;
+  let j = 0;
+  let edits = 0;
+  while (i < short.length && j < long.length) {
+    if (short[i] === long[j]) {
+      i++;
+      j++;
+    } else if (++edits > 1) {
+      return false;
+    } else {
+      j++;
+    }
+  }
+  return true;
+}
+
 export interface PeopleSearchPerson {
   id?: string;
   username?: string | null;
@@ -39,7 +80,7 @@ export function matchesPeopleQuery(
  * 2. exact display name
  * 3. username starts with the query
  * 4. display name starts with the query
- * 5. every query word exists in username/display-name/bio
+ * 5. every query word exists in username/display-name/bio (one typo allowed)
  *
  * Bare single-character/short noise is deliberately only allowed as a prefix
  * match. Queries such as "rakesh" cannot return unrelated Abhinav/Pankaj rows.
@@ -68,19 +109,24 @@ export function peopleSearchScore(
   // word like "rakesh87655" is also split into letter/digit runs, so typing a
   // username without the middle word still finds the account.
   const identity = `${username} ${displayName}`;
+  const identityWords = identity.split(' ').filter(Boolean);
   const pieces = tokens.flatMap((token) => {
     const parts = token.match(/[a-z]+|\d+/g) || [token];
     return parts.length > 1 ? parts : [token];
   });
-  const hasPiece = (piece: string) =>
+  const isStrongPiece = (piece: string) =>
     identity.includes(piece) || compactUsername.includes(piece) || compactName.includes(piece);
-  const allIdentityWords = pieces.every(hasPiece);
-  if (allIdentityWords) {
-    const exactTokenCoverage = pieces.reduce(
-      (score, piece) => score + (identity.includes(piece) ? 1 : 0),
-      0
+  // One typo is tolerated for words of 4+ letters so a misspelled name still
+  // recommends the right accounts. Short fragments need an exact match.
+  const isSimilarPiece = (piece: string) =>
+    piece.length >= 4 &&
+    identityWords.some(
+      (word) => Math.abs(word.length - piece.length) <= 1 && withinOneEdit(word, piece)
     );
-    return 70 + (exactTokenCoverage / Math.max(1, pieces.length)) * 10;
+  const allPiecesMatch = pieces.every((piece) => isStrongPiece(piece) || isSimilarPiece(piece));
+  if (allPiecesMatch) {
+    const strongCoverage = pieces.filter(isStrongPiece).length;
+    return 60 + (strongCoverage / Math.max(1, pieces.length)) * 20;
   }
 
   // Bio is only a fallback, and the full query must be represented there.

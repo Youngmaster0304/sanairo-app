@@ -3,10 +3,12 @@ import { Search, Users, Check, Plus, X, Compass, MessageSquare, UserPlus } from 
 import {
   useCommunities,
   useProfileSearch,
+  useSuggestedProfiles,
   useToggleFollow,
   useToggleJoinCommunity,
 } from '../../hooks/useSupabase';
 import { useUIStore } from '../../stores/useUIStore';
+import { useAuthStore } from '../../stores/useAuthStore';
 import { CommunityWithMemberCount } from '../../types';
 import { CreateCommunityModal } from '../communities/CreateCommunityModal';
 import { CommunityDetailModal } from '../communities/CommunityDetailModal';
@@ -25,6 +27,7 @@ type ExploreTab = 'people' | 'communities';
  */
 export const ExploreView: React.FC = () => {
   const { isDarkMode, showToast, setPublicProfileUsername } = useUIStore();
+  const myId = useAuthStore((s) => s.user?.id);
   const [tab, setTab] = useState<ExploreTab>('people');
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCommunity, setSelectedCommunity] = useState<CommunityWithMemberCount | null>(null);
@@ -32,6 +35,7 @@ export const ExploreView: React.FC = () => {
   const [categoryFilter, setCategoryFilter] = useState<string>('All');
 
   const { data: people = [], isLoading: loadingPeople, isError: peopleError } = useProfileSearch(searchQuery);
+  const { data: suggestedProfiles = [], isLoading: loadingSuggestions } = useSuggestedProfiles(5);
   const { data: communities = [], isLoading: loadingCommunities } = useCommunities();
   const toggleJoin = useToggleJoinCommunity();
   const toggleFollow = useToggleFollow();
@@ -61,6 +65,15 @@ export const ExploreView: React.FC = () => {
     )
     // Joined groups surface first so the list feels like "yours" at a glance.
     .sort((a, b) => Number(!!b.is_joined) - Number(!!a.is_joined));
+
+  // People to recommend under search results: not already listed, not me, not
+  // followed yet. Keeps the People tab useful when a name has no exact match.
+  const suggestedPeople = useMemo(() => {
+    const shown = new Set(people.map((row) => row.profile.id));
+    return suggestedProfiles.filter(
+      ({ profile }) => profile.id !== myId && !profile.is_internal && !shown.has(profile.id)
+    );
+  }, [people, suggestedProfiles, myId]);
 
   const clearSearch = () => setSearchQuery('');
 
@@ -180,6 +193,7 @@ export const ExploreView: React.FC = () => {
               <ul className={`divide-y ${hairline}`} aria-label="People">
                 {people.map(({ profile, isFollowing, isRequested }) => {
                   const name = profile.display_name || profile.username;
+                  const isMe = profile.id === myId;
                   return (
                     <li key={profile.id} className="flex items-center gap-3 py-3">
                       <button
@@ -197,26 +211,72 @@ export const ExploreView: React.FC = () => {
                           )}
                         </span>
                       </button>
-                      <button
-                        type="button"
-                        onClick={() => followPerson(profile.id, isFollowing, isRequested)}
-                        disabled={toggleFollow.isPending}
-                        aria-pressed={isFollowing || isRequested}
-                        aria-label={isFollowing ? `Unfollow ${name}` : isRequested ? `Cancel follow request to ${name}` : `Follow ${name}`}
-                        className={`ripple-host shrink-0 rounded-lg px-4 py-2 text-[13px] font-semibold transition-colors disabled:opacity-60 ${
-                          isFollowing || isRequested
-                            ? isDarkMode
-                              ? 'border border-white/20 bg-transparent text-[#F5F5F5] hover:bg-white/5'
-                              : 'border border-black/15 bg-white text-[#111111] hover:bg-slate-50'
-                            : 'bg-[#0095F6] text-white hover:bg-[#0084DA]'
-                        }`}
-                      >
-                        {isFollowing ? 'Following' : isRequested ? 'Requested' : 'Follow'}
-                      </button>
+                      {isMe ? (
+                        <span className={`shrink-0 rounded-lg border px-4 py-2 text-[13px] font-semibold ${
+                          isDarkMode ? 'border-white/20 text-[#F5F5F5]' : 'border-black/15 text-[#111111]'
+                        }`}>
+                          You
+                        </span>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => followPerson(profile.id, isFollowing, isRequested)}
+                          disabled={toggleFollow.isPending}
+                          aria-pressed={isFollowing || isRequested}
+                          aria-label={isFollowing ? `Unfollow ${name}` : isRequested ? `Cancel follow request to ${name}` : `Follow ${name}`}
+                          className={`ripple-host shrink-0 rounded-lg px-4 py-2 text-[13px] font-semibold transition-colors disabled:opacity-60 ${
+                            isFollowing || isRequested
+                              ? isDarkMode
+                                ? 'border border-white/20 bg-transparent text-[#F5F5F5] hover:bg-white/5'
+                                : 'border border-black/15 bg-white text-[#111111] hover:bg-slate-50'
+                              : 'bg-[#0095F6] text-white hover:bg-[#0084DA]'
+                          }`}
+                        >
+                          {isFollowing ? 'Following' : isRequested ? 'Requested' : 'Follow'}
+                        </button>
+                      )}
                     </li>
                   );
                 })}
               </ul>
+            )}
+
+            {searching && !loadingPeople && !peopleError && !loadingSuggestions && suggestedPeople.length > 0 && (
+              <div className="mt-7">
+                <p className={`mb-1 text-[12px] font-semibold uppercase tracking-wide ${faint}`}>
+                  Suggested for you
+                </p>
+                <ul className={`divide-y ${hairline}`} aria-label="Suggested people">
+                  {suggestedPeople.map(({ profile }) => {
+                    const name = profile.display_name || profile.username;
+                    return (
+                      <li key={profile.id} className="flex items-center gap-3 py-3">
+                        <button
+                          type="button"
+                          onClick={() => setPublicProfileUsername(profile.username)}
+                          className="flex min-w-0 flex-1 items-center gap-3 text-left"
+                          aria-label={`Open profile of ${name}`}
+                        >
+                          <Avatar src={profile.avatar_url} alt={name} size="md" />
+                          <span className="min-w-0 flex-1">
+                            <span className={`block truncate text-sm font-semibold ${ink}`}>{name}</span>
+                            <span className={`block truncate text-[13px] ${soft}`}>@{profile.username}</span>
+                          </span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => followPerson(profile.id, false, false)}
+                          disabled={toggleFollow.isPending}
+                          aria-label={`Follow ${name}`}
+                          className="ripple-host shrink-0 rounded-lg bg-[#0095F6] px-4 py-2 text-[13px] font-semibold text-white transition-colors hover:bg-[#0084DA] disabled:opacity-60"
+                        >
+                          Follow
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </div>
             )}
           </div>
         )}

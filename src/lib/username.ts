@@ -64,6 +64,11 @@ export function validateUsername(username: string): string | null {
   return null;
 }
 
+/** Make a handle literal inside an ILIKE pattern (`_` and `%` are wildcards). */
+export function escapeLike(value: string): string {
+  return value.replace(/[\\%_]/g, (char) => `\\${char}`);
+}
+
 /** True when the value is a syntactically valid handle (used before DB lookups). */
 export function isValidUsername(username: string): boolean {
   return validateUsername(username) === null;

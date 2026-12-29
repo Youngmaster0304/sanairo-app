@@ -2,6 +2,7 @@ import { useEffect } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { supabase, supabaseUrl, supabaseAnonKey } from '../lib/supabase';
 import { rankPeopleResults } from '../lib/peopleSearch';
+import { escapeLike } from '../lib/username';
 import { Profile, Comment, Story, Event, EventTicket, Community, CommunityPost } from '../../lib/types';
 import {
   PostWithAuthor,
@@ -1100,7 +1101,7 @@ export function useProfileByUsername(username: string | null) {
       const { data, error } = await supabase
         .from('profiles')
         .select('*')
-        .ilike('username', username)
+        .ilike('username', escapeLike(username.replace(/^@+/, '').trim().toLowerCase()))
         .maybeSingle();
       if (error || !data) return null;
       return data as Profile;
@@ -2338,7 +2339,7 @@ export async function isUsernameAvailable(username: string, exceptUserId?: strin
   let query = supabase
     .from('profiles')
     .select('id')
-    .ilike('username', username.trim().toLowerCase())
+    .ilike('username', escapeLike(username.trim().toLowerCase()))
     .limit(2);
   if (exceptUserId) query = query.neq('id', exceptUserId);
   const { data, error } = await query;
@@ -2354,8 +2355,8 @@ export interface PeopleSearchResult {
 
 /**
  * Find people on Sanairo by @username, display name or bio. Internal system
- * accounts are never listed; the viewer is excluded so every row can be
- * followed.
+ * accounts are never listed. The viewer is included so a signed-in user can
+ * find their own profile by name; their row shows "You" instead of Follow.
  */
 export function useProfileSearch(search: string) {
   const userId = useAuthStore((s) => s.user?.id);
@@ -2377,7 +2378,6 @@ export function useProfileSearch(search: string) {
           .from('profiles')
           .select('*')
           .eq('is_internal', false)
-          .neq('id', userId!)
           .order('username', { ascending: true })
           .range(pageFrom, pageFrom + pageSize - 1);
         if (pageError) throw pageError;
