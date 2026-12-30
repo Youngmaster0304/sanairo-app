@@ -149,6 +149,7 @@ const ReelItem: React.FC<{
   const [actionsOpen, setActionsOpen] = useState(false);
   const [buffering, setBuffering] = useState(true);
   const [captionExpanded, setCaptionExpanded] = useState(false);
+  const [descriptionExpanded, setDescriptionExpanded] = useState(false);
   const [showHeartPop, setShowHeartPop] = useState(false);
   const [videoCurrentTime, setVideoCurrentTime] = useState(0);
   const [videoDuration, setVideoDuration] = useState(0);
@@ -621,6 +622,46 @@ const ReelItem: React.FC<{
               )}
             </p>
           ))}
+        {post.description && (
+          <section
+            aria-label="Description"
+            data-reel-description="true"
+            className="mt-1.5 max-w-[calc(100%-3.5rem)] rounded-xl bg-black/35 px-2.5 py-1.5 backdrop-blur-[2px]"
+          >
+            <p className="text-[10px] font-bold uppercase tracking-wider text-white/60">Description</p>
+            {descriptionExpanded ? (
+              <div className="no-scrollbar max-h-[28vh] overflow-y-auto">
+                <p className="whitespace-pre-wrap text-[13px] leading-relaxed text-white/95 [text-shadow:0_1px_6px_rgba(0,0,0,0.5)]">
+                  {post.description}
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setDescriptionExpanded(false)}
+                  aria-expanded={true}
+                  aria-label="Show less description"
+                  className="mt-0.5 text-[12px] font-semibold text-white/70"
+                >
+                  less
+                </button>
+              </div>
+            ) : (
+              <p className="text-[13px] leading-relaxed text-white/95 [text-shadow:0_1px_6px_rgba(0,0,0,0.5)]">
+                <span className="line-clamp-2">{post.description}</span>
+                {post.description.length > 90 && (
+                  <button
+                    type="button"
+                    onClick={() => setDescriptionExpanded(true)}
+                    aria-expanded={false}
+                    aria-label="Show more description"
+                    className="ml-1 font-semibold text-white/70"
+                  >
+                    more
+                  </button>
+                )}
+              </p>
+            )}
+          </section>
+        )}
         {post.content_tags?.length ? (
           <div className="mt-2 flex flex-wrap gap-1.5">
             {post.content_tags.slice(0, 3).map((tag) => (

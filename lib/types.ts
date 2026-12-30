@@ -49,6 +49,8 @@ export interface Post {
   media_url: string | null;
   media_type: MediaType | null;
   caption: string | null;
+  /** Optional longer description shown in its own section under the caption. */
+  description?: string | null;
   content_tags: string[] | null;
   visibility: PostVisibility;
   like_count: number;
@@ -221,6 +223,8 @@ export interface CommunityPost {
   body: string;
   /** 'message' = group chat message, 'post' = feed post (text, photo or video). */
   kind?: 'message' | 'post';
+  /** Optional description shown as its own section on the post. */
+  description?: string | null;
   media_url?: string | null;
   media_type?: 'image' | 'video' | null;
   like_count?: number;

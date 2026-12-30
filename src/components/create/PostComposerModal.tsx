@@ -20,6 +20,7 @@ export const PostComposerModal: React.FC = () => {
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const [caption, setCaption] = useState('');
+  const [description, setDescription] = useState('');
   const [selectedTags, setSelectedTags] = useState<string[]>([]);
   const [customTagInput, setCustomTagInput] = useState('');
   const [selectedFiles, setSelectedFiles] = useState<File[]>([]);
@@ -190,6 +191,7 @@ export const PostComposerModal: React.FC = () => {
       reportProgress(98);
       const created = await createPost.mutateAsync({
         caption: caption.trim(),
+        description: description.trim(),
         contentTags: selectedTags,
         mediaUrl,
         frameUrls,
@@ -235,6 +237,7 @@ export const PostComposerModal: React.FC = () => {
     setUploadPercent(0);
     setUploadNotice(null);
     setCaption('');
+    setDescription('');
     setSelectedTags([]);
     setCustomTagInput('');
     setPreviews([]);
@@ -408,11 +411,30 @@ export const PostComposerModal: React.FC = () => {
               value={caption}
               onChange={(e) => setCaption(e.target.value)}
               placeholder="Write a caption… (optional)"
-              className={`w-full min-h-[80px] resize-none bg-transparent text-sm focus-visible:ring-2 focus-visible:ring-[#0095F6] ${ink} placeholder-gray-400`}
+              className={`w-full min-h-[64px] resize-none bg-transparent text-sm focus-visible:ring-2 focus-visible:ring-[#0095F6] ${ink} placeholder-gray-400`}
               maxLength={2200}
             />
             <div className={`text-right text-[10px] ${soft}`}>
               {caption.length}/2200
+            </div>
+          </div>
+
+          {/* Description */}
+          <div className={`px-4 py-3 border-t ${hairline}`}>
+            <label className={`mb-2 block text-xs font-bold uppercase tracking-wider ${ink}`} htmlFor="post-description">
+              Description
+            </label>
+            <textarea
+              id="post-description"
+              value={description}
+              onChange={(e) => setDescription(e.target.value)}
+              placeholder="Add a description… (optional)"
+              aria-label="Description"
+              className={`w-full min-h-[80px] resize-none rounded-xl border-none px-4 py-3 text-sm focus-visible:ring-2 focus-visible:ring-[#0095F6] ${fieldCls}`}
+              maxLength={2200}
+            />
+            <div className={`mt-1 text-right text-[10px] ${soft}`}>
+              {description.length}/2200
             </div>
           </div>
 
@@ -479,7 +501,7 @@ export const PostComposerModal: React.FC = () => {
                 ))}
               </div>
             )}
-            <p className={`mt-2 text-[10px] ${soft}`}>Caption and tags are optional — a photo or video posts on its own.</p>
+            <p className={`mt-2 text-[10px] ${soft}`}>Caption, description and tags are optional — a photo or video posts on its own.</p>
           </div>
 
           {/* Post button */}

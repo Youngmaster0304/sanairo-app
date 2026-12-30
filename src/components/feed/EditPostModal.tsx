@@ -20,12 +20,14 @@ export const EditPostModal: React.FC<EditPostModalProps> = ({ post, open, onClos
   const { isDarkMode, showToast } = useUIStore();
   const updatePost = useUpdatePost();
   const [caption, setCaption] = useState('');
+  const [description, setDescription] = useState('');
   const [tags, setTags] = useState<string[]>([]);
   const [customInput, setCustomInput] = useState('');
 
   useEffect(() => {
     if (open && post) {
       setCaption(post.caption || '');
+      setDescription(post.description || '');
       setTags(post.content_tags || []);
       setCustomInput('');
     }
@@ -57,7 +59,12 @@ export const EditPostModal: React.FC<EditPostModalProps> = ({ post, open, onClos
 
   const save = async () => {
     try {
-      await updatePost.mutateAsync({ postId: post.id, caption: caption.trim(), contentTags: tags });
+      await updatePost.mutateAsync({
+        postId: post.id,
+        caption: caption.trim(),
+        description: description.trim() || null,
+        contentTags: tags,
+      });
       showToast('Post updated');
       onClose();
     } catch {
@@ -79,6 +86,20 @@ export const EditPostModal: React.FC<EditPostModalProps> = ({ post, open, onClos
             className={`w-full resize-none rounded-xl border-none px-4 py-3 text-sm outline-none focus:ring-2 focus:ring-[#0095F6] ${field}`}
           />
           <span className={`self-end text-[10px] ${soft}`}>{caption.length}/2200</span>
+        </label>
+
+        <label className="flex flex-col gap-1.5">
+          <span className="text-[11px] font-bold uppercase tracking-wider text-[#9A9A9A]">Description</span>
+          <textarea
+            value={description}
+            onChange={(e) => setDescription(e.target.value)}
+            rows={5}
+            maxLength={2200}
+            placeholder="Add a description… (optional)"
+            aria-label="Description"
+            className={`w-full resize-none rounded-xl border-none px-4 py-3 text-sm outline-none focus:ring-2 focus:ring-[#0095F6] ${field}`}
+          />
+          <span className={`self-end text-[10px] ${soft}`}>{description.length}/2200</span>
         </label>
 
         <div>

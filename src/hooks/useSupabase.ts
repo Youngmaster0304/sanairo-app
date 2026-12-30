@@ -484,23 +484,42 @@ export function useUpdatePost() {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: async ({ postId, caption, contentTags }: { postId: string; caption: string; contentTags: string[] }) => {
+    mutationFn: async ({
+      postId,
+      caption,
+      description,
+      contentTags,
+    }: {
+      postId: string;
+      caption: string;
+      description?: string | null;
+      contentTags: string[];
+    }) => {
       const { data: { user } } = await supabase.auth.getUser();
       if (!user) throw new Error('Not authenticated');
       // author_id in the filter: nobody can edit someone else's post, and a
       // missing row surfaces as an error instead of a silent no-op.
       const { error } = await supabase
         .from('posts')
-        .update({ caption, content_tags: contentTags })
+        .update({
+          caption,
+          ...(description !== undefined ? { description: description?.trim() || null } : {}),
+          content_tags: contentTags,
+        })
         .eq('id', postId)
         .eq('author_id', user.id)
         .select('id')
         .single();
       if (error) throw error;
     },
-    onMutate: async ({ postId, caption, contentTags }) => {
+    onMutate: async ({ postId, caption, description, contentTags }) => {
       await queryClient.cancelQueries({ queryKey: ['posts'] });
-      patchPostInCaches(queryClient, postId, (p) => ({ ...p, caption, content_tags: contentTags }));
+      patchPostInCaches(queryClient, postId, (p) => ({
+        ...p,
+        caption,
+        ...(description !== undefined ? { description: description?.trim() || null } : {}),
+        content_tags: contentTags,
+      }));
     },
     onSettled: () => {
       queryClient.invalidateQueries({ queryKey: ['posts'] });
@@ -659,8 +678,9 @@ export function useCreatePost() {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: async ({ caption, contentTags, mediaUrl, mediaType, frameUrls }: {
+    mutationFn: async ({ caption, description, contentTags, mediaUrl, mediaType, frameUrls }: {
       caption: string;
+      description?: string;
       contentTags: string[];
       mediaUrl?: string;
       mediaType?: 'image' | 'video' | 'text';
@@ -674,6 +694,7 @@ export function useCreatePost() {
         .insert({
           author_id: user.id,
           caption,
+          description: description?.trim() || null,
           content_tags: contentTags,
           media_url: mediaUrl,
           media_type: mediaType || (mediaUrl ? 'image' : 'text'),
@@ -2131,18 +2152,20 @@ export function useCommunityPosts(communityId: string | null) {
   });
 }
 
-/** Create a community feed post (text, photo, video or photo/video + caption). */
+/** Create a community feed post (text, photo, video or photo/video + caption/description). */
 export function useCreateCommunityPost() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async ({
       communityId,
       body,
+      description,
       mediaUrl,
       mediaType,
     }: {
       communityId: string;
       body: string;
+      description?: string | null;
       mediaUrl?: string | null;
       mediaType?: 'image' | 'video' | null;
     }) => {
@@ -2152,6 +2175,7 @@ export function useCreateCommunityPost() {
         community_id: communityId,
         author_id: user.id,
         body: body.trim(),
+        description: description?.trim() || null,
         kind: 'post',
         media_url: mediaUrl || null,
         media_type: mediaUrl ? mediaType || 'image' : null,

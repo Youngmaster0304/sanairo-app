@@ -492,6 +492,19 @@ const PostViewerInner: React.FC<{ post: PostWithAuthor; onOpenComments: (postId:
               </p>
             )}
 
+            {post.description && (
+              <section
+                aria-label="Description"
+                data-post-description="true"
+                className={`mt-2 rounded-xl border px-3 py-2 ${isDarkMode ? 'border-white/10 bg-white/[0.04]' : 'border-gray-200 bg-gray-50'}`}
+              >
+                <p className={`text-[10px] font-bold uppercase tracking-wider ${faint}`}>Description</p>
+                <p className={`mt-0.5 whitespace-pre-wrap break-words text-[13px] leading-relaxed ${isDarkMode ? 'text-[#E4E4E4]' : 'text-slate-700'}`}>
+                  {post.description}
+                </p>
+              </section>
+            )}
+
             {post.content_tags && post.content_tags.length > 0 && (
               <div className="mt-2 flex flex-wrap gap-1.5">
                 {post.content_tags.slice(0, 5).map((tag) => (

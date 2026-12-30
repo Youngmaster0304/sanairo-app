@@ -4,7 +4,6 @@ import {
   X,
   Users,
   Send,
-  CalendarPlus,
   Check,
   Smile,
   UserMinus,
@@ -22,7 +21,7 @@ import {
   Info,
   Link2,
 } from 'lucide-react';
-import { CommunityPostWithAuthor, CommunityWithMemberCount, EventWithRSVP } from '../../types';
+import { CommunityPostWithAuthor, CommunityWithMemberCount } from '../../types';
 import { useUIStore } from '../../stores/useUIStore';
 import { useAuthStore } from '../../stores/useAuthStore';
 import {
@@ -34,12 +33,9 @@ import {
   useCreateCommunityPost,
   useDeleteCommunityPost,
   useToggleCommunityPostLike,
-  useEvents,
   usePostCommunityMessage,
   useToggleJoinCommunity,
 } from '../../hooks/useSupabase';
-import { CreateEventModal } from '../events/CreateEventModal';
-import { EventCard } from '../events/EventCard';
 import { Avatar } from '../ui/Avatar';
 import { Spinner } from '../ui/Spinner';
 import { timeAgo } from '../../lib/time';
@@ -49,7 +45,6 @@ import { communityInviteLink, copyCommunityInviteLink } from '../../lib/share';
 interface Props {
   community: CommunityWithMemberCount;
   onClose: () => void;
-  onOpenEvent?: (event: EventWithRSVP) => void;
 }
 
 const EMOJIS = [
@@ -68,7 +63,7 @@ type ChannelTab = 'posts' | 'chat';
  * Invite link and admin controls. The owner can promote members to admins;
  * owners and admins can delete posts and remove or block people.
  */
-export const CommunityDetailModal: React.FC<Props> = ({ community, onClose, onOpenEvent }) => {
+export const CommunityDetailModal: React.FC<Props> = ({ community, onClose }) => {
   const { isDarkMode, showToast } = useUIStore();
   const me = useAuthStore((s) => s.user);
   const toggleJoin = useToggleJoinCommunity();
@@ -85,17 +80,16 @@ export const CommunityDetailModal: React.FC<Props> = ({ community, onClose, onOp
   // Group chat and posts are private: only members/owner read them (RLS in 017).
   const { data: posts = [], isLoading } = useCommunityPosts(canPost ? community.id : null);
   const { data: members = [] } = useCommunityMembers(community.id);
-  const { data: allEvents = [] } = useEvents();
 
   const [screen, setScreen] = useState<Screen>('channel');
   const [tab, setTab] = useState<ChannelTab>('posts');
   const [draft, setDraft] = useState('');
   const [postText, setPostText] = useState('');
+  const [postDescription, setPostDescription] = useState('');
   const [postFile, setPostFile] = useState<File | null>(null);
   const [postPreview, setPostPreview] = useState<string | null>(null);
   const [posting, setPosting] = useState(false);
   const [uploadPct, setUploadPct] = useState<number | null>(null);
-  const [createEventOpen, setCreateEventOpen] = useState(false);
   const [emojiOpen, setEmojiOpen] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -130,8 +124,6 @@ export const CommunityDetailModal: React.FC<Props> = ({ community, onClose, onOp
     const chat = posts.filter((p) => (p.kind || 'message') === 'message');
     return { feedPosts: feed, chatMessages: chat };
   }, [posts]);
-
-  const groupEvents = allEvents.filter((e) => e.community_id === community.id);
 
   // Object URL preview for the picked photo/video.
   useEffect(() => {
@@ -194,7 +186,8 @@ export const CommunityDetailModal: React.FC<Props> = ({ community, onClose, onOp
 
   const submitPost = async () => {
     const text = postText.trim();
-    if (posting || (!text && !postFile)) return;
+    const description = postDescription.trim();
+    if (posting || (!text && !postFile && !description)) return;
     if (!me) return;
     setPosting(true);
     setUploadPct(postFile ? 0 : null);
@@ -205,8 +198,15 @@ export const CommunityDetailModal: React.FC<Props> = ({ community, onClose, onOp
         mediaType = postFile.type.startsWith('video/') ? 'video' : 'image';
         mediaUrl = await uploadPostMedia(postFile, me.id, (pct) => setUploadPct(pct));
       }
-      await createPost.mutateAsync({ communityId: community.id, body: text, mediaUrl, mediaType });
+      await createPost.mutateAsync({
+        communityId: community.id,
+        body: text,
+        description: description || null,
+        mediaUrl,
+        mediaType,
+      });
       setPostText('');
+      setPostDescription('');
       setPostFile(null);
       setTab('posts');
       feedRef.current?.scrollTo({ top: 0 });
@@ -300,6 +300,18 @@ export const CommunityDetailModal: React.FC<Props> = ({ community, onClose, onOp
         )}
         {p.body && (
           <p className={`mt-2 whitespace-pre-wrap break-words text-[13.5px] leading-relaxed ${ink}`}>{p.body}</p>
+        )}
+        {p.description && (
+          <section
+            aria-label="Description"
+            data-community-post-description="true"
+            className={`mt-2 rounded-xl border px-3 py-2 ${isDarkMode ? 'border-white/10 bg-white/[0.04]' : 'border-gray-200 bg-gray-50'}`}
+          >
+            <p className={`text-[10px] font-bold uppercase tracking-wider ${soft}`}>Description</p>
+            <p className={`mt-0.5 whitespace-pre-wrap break-words text-[13px] leading-relaxed ${ink}`}>
+              {p.description}
+            </p>
+          </section>
         )}
 
         <div className="mt-2 flex items-center gap-3">
@@ -493,6 +505,15 @@ export const CommunityDetailModal: React.FC<Props> = ({ community, onClose, onOp
                         </button>
                       </div>
                     )}
+                    <input
+                      value={postDescription}
+                      onChange={(e) => setPostDescription(e.target.value)}
+                      placeholder="Add a description… (optional)"
+                      maxLength={2000}
+                      disabled={posting}
+                      aria-label="Post description"
+                      className={`mb-2 w-full rounded-full border-none px-4 py-2 text-[12.5px] outline-none focus:ring-2 focus:ring-[#0095F6] ${field}`}
+                    />
                     <div className="flex items-center gap-2">
                       <input
                         ref={fileRef}
@@ -531,7 +552,7 @@ export const CommunityDetailModal: React.FC<Props> = ({ community, onClose, onOp
                       <button
                         type="button"
                         onClick={() => void submitPost()}
-                        disabled={posting || (!postText.trim() && !postFile)}
+                        disabled={posting || (!postText.trim() && !postDescription.trim() && !postFile)}
                         aria-label="Create community post"
                         className="shrink-0 rounded-full bg-[#0095F6] px-4 py-2 text-[12.5px] font-bold text-white transition-colors hover:bg-[#0084DA] disabled:opacity-40"
                       >
@@ -745,30 +766,6 @@ export const CommunityDetailModal: React.FC<Props> = ({ community, onClose, onOp
                     </span>
                   </button>
                 )}
-
-                <div className="px-4 py-3">
-                  <div className="flex items-center justify-between gap-2">
-                    <p className={`text-[13.5px] font-semibold ${ink}`}>Group events</p>
-                    {canPost && (
-                      <button
-                        type="button"
-                        onClick={() => setCreateEventOpen(true)}
-                        className="flex items-center gap-1.5 rounded-full bg-[#0095F6] px-3 py-1.5 text-xs font-bold text-white"
-                      >
-                        <CalendarPlus className="h-3.5 w-3.5" /> Host event
-                      </button>
-                    )}
-                  </div>
-                  {groupEvents.length === 0 ? (
-                    <p className={`mt-2 text-xs ${soft}`}>No events in this group yet.</p>
-                  ) : (
-                    <div className="mt-2 flex flex-col gap-2">
-                      {groupEvents.map((e) => (
-                        <EventCard key={e.id} event={e} onOpen={() => onOpenEvent?.(e)} />
-                      ))}
-                    </div>
-                  )}
-                </div>
               </div>
 
               <div className="px-4 pb-5">
@@ -935,9 +932,6 @@ export const CommunityDetailModal: React.FC<Props> = ({ community, onClose, onOp
           )}
         </div>
       </div>
-      {createEventOpen && (
-        <CreateEventModal onClose={() => setCreateEventOpen(false)} defaultCommunityId={community.id} lockCommunity />
-      )}
     </>,
     document.body
   );
