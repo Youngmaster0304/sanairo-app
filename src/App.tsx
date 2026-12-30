@@ -173,7 +173,7 @@ const FeedTab: React.FC<{ onOpenComments: (id: string) => void }> = ({ onOpenCom
 
 export const App: React.FC = () => {
   const { user, isAuthenticated, initialized, isPasswordRecovery, init } = useAuthStore();
-  const { activeTab, isDarkMode, themeMode, setOnboardingOpen, setActiveTab, sharedPostId, setSharedPostId, publicProfileUsername, setPublicProfileUsername, storyAuthorId, setStoryAuthorId } = useUIStore();
+  const { activeTab, isDarkMode, themeMode, setOnboardingOpen, setActiveTab, sharedPostId, setSharedPostId, pendingCommunityId, setPendingCommunityId, publicProfileUsername, setPublicProfileUsername, storyAuthorId, setStoryAuthorId } = useUIStore();
   const { data: allStories = [] } = useStories();
   const authorStories = storyAuthorId ? allStories.filter((s) => s.author_id === storyAuthorId) : [];
   const [activeCommentPostId, setActiveCommentPostId] = useState<string | null>(null);
@@ -268,7 +268,13 @@ export const App: React.FC = () => {
     // `?u=<username>` opens that person's profile (from "Share profile").
     const username = params.get('u') || (window.location.pathname.match(/^\/u\/([A-Za-z0-9_.]+)/)?.[1] ?? null);
     if (username) setSharedUsername(username.replace(/^@+/, ''));
-  }, [setSharedPostId, setActiveTab]);
+    // `?community=<id>` opens that community (from "Invite link").
+    const communityId = params.get('community');
+    if (communityId) {
+      setPendingCommunityId(communityId);
+      setActiveTab('discover');
+    }
+  }, [setSharedPostId, setSharedUsername, setPendingCommunityId, setActiveTab]);
 
   // Native deep links (com.sanairo.app://post/<id>, /u/<name>) from the web
   // "Open app" banner, other apps, or the OS. Warm starts arrive via the
@@ -286,6 +292,14 @@ export const App: React.FC = () => {
         if (postId) {
           setSharedPostId(postId);
           setActiveTab('feed');
+          return;
+        }
+        const communityId =
+          u.searchParams.get('community') ||
+          (u.host === 'community' ? u.pathname.split('/').filter(Boolean)[0] : null);
+        if (communityId) {
+          setPendingCommunityId(communityId);
+          setActiveTab('discover');
           return;
         }
         const name =

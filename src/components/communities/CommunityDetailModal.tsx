@@ -1,7 +1,28 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { X, Users, Send, CalendarPlus, Check, Smile, UserMinus, Ban, ChevronRight, ArrowLeft } from 'lucide-react';
-import { CommunityWithMemberCount, EventWithRSVP } from '../../types';
+import {
+  X,
+  Users,
+  Send,
+  CalendarPlus,
+  Check,
+  Smile,
+  UserMinus,
+  Ban,
+  ArrowLeft,
+  MessageCircle,
+  LayoutGrid,
+  ImagePlus,
+  Heart,
+  Trash2,
+  Film,
+  ShieldCheck,
+  ShieldPlus,
+  ShieldMinus,
+  Info,
+  Link2,
+} from 'lucide-react';
+import { CommunityPostWithAuthor, CommunityWithMemberCount, EventWithRSVP } from '../../types';
 import { useUIStore } from '../../stores/useUIStore';
 import { useAuthStore } from '../../stores/useAuthStore';
 import {
@@ -9,6 +30,10 @@ import {
   useCommunityMembers,
   useBlockCommunityMember,
   useRemoveCommunityMember,
+  useUpdateCommunityMemberRole,
+  useCreateCommunityPost,
+  useDeleteCommunityPost,
+  useToggleCommunityPostLike,
   useEvents,
   usePostCommunityMessage,
   useToggleJoinCommunity,
@@ -18,6 +43,8 @@ import { EventCard } from '../events/EventCard';
 import { Avatar } from '../ui/Avatar';
 import { Spinner } from '../ui/Spinner';
 import { timeAgo } from '../../lib/time';
+import { uploadPostMedia } from '../../lib/storage';
+import { communityInviteLink, copyCommunityInviteLink } from '../../lib/share';
 
 interface Props {
   community: CommunityWithMemberCount;
@@ -31,38 +58,98 @@ const EMOJIS = [
   '✅', '✨', '💪', '📚', '🎯', '🚀', '☕', '🌙',
 ];
 
+type Screen = 'channel' | 'info' | 'members';
+type ChannelTab = 'posts' | 'chat';
+
+/**
+ * Community channel, laid out like an Instagram group/channel:
+ * header with @handle and member count, a Posts feed (photos, videos and
+ * text), a Chat tab for group messages, and an info screen with People,
+ * Invite link and admin controls. The owner can promote members to admins;
+ * owners and admins can delete posts and remove or block people.
+ */
 export const CommunityDetailModal: React.FC<Props> = ({ community, onClose, onOpenEvent }) => {
   const { isDarkMode, showToast } = useUIStore();
   const me = useAuthStore((s) => s.user);
   const toggleJoin = useToggleJoinCommunity();
   const postMessage = usePostCommunityMessage();
+  const createPost = useCreateCommunityPost();
+  const deletePost = useDeleteCommunityPost();
+  const togglePostLike = useToggleCommunityPostLike();
   const removeMember = useRemoveCommunityMember();
   const blockMember = useBlockCommunityMember();
+  const updateRole = useUpdateCommunityMemberRole();
+
   const isOwner = !!me && community.created_by === me.id;
   const canPost = !!community.is_joined || isOwner;
-  // Group chat is private: only members/owner read messages (RLS in 017).
+  // Group chat and posts are private: only members/owner read them (RLS in 017).
   const { data: posts = [], isLoading } = useCommunityPosts(canPost ? community.id : null);
   const { data: members = [] } = useCommunityMembers(community.id);
   const { data: allEvents = [] } = useEvents();
+
+  const [screen, setScreen] = useState<Screen>('channel');
+  const [tab, setTab] = useState<ChannelTab>('posts');
   const [draft, setDraft] = useState('');
+  const [postText, setPostText] = useState('');
+  const [postFile, setPostFile] = useState<File | null>(null);
+  const [postPreview, setPostPreview] = useState<string | null>(null);
+  const [posting, setPosting] = useState(false);
+  const [uploadPct, setUploadPct] = useState<number | null>(null);
   const [createEventOpen, setCreateEventOpen] = useState(false);
-  const [membersOpen, setMembersOpen] = useState(false);
   const [emojiOpen, setEmojiOpen] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
+  const feedRef = useRef<HTMLDivElement>(null);
 
   const ink = isDarkMode ? 'text-[#F5F5F5]' : 'text-black';
   const soft = isDarkMode ? 'text-[#9A9A9A]' : 'text-gray-500';
   const hairline = isDarkMode ? 'border-white/10' : 'border-gray-200';
   const panel = isDarkMode ? 'bg-[#0D0D0D]' : 'bg-white';
   const field = isDarkMode ? 'bg-white/5 text-[#F5F5F5] placeholder-[#6E6E6E]' : 'bg-[#F5F5F5] text-black placeholder-[#999999]';
+
+  const handle =
+    community.username ||
+    community.name.toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 20) ||
+    'community';
+  const initial = (community.name.trim()[0] || 'S').toUpperCase();
+  const myRole = members.find((m) => m.user_id === me?.id)?.role;
+  const isAdmin = isOwner || myRole === 'moderator' || myRole === 'owner';
+
+  const adminIds = useMemo(() => {
+    const set = new Set<string>();
+    members.forEach((m) => {
+      if (m.role === 'owner' || m.role === 'moderator' || m.user_id === community.created_by) set.add(m.user_id);
+    });
+    if (community.created_by) set.add(community.created_by);
+    return set;
+  }, [members, community.created_by]);
+
+  const { feedPosts, chatMessages } = useMemo(() => {
+    const feed = posts.filter((p) => (p.kind || 'message') === 'post').slice().reverse();
+    const chat = posts.filter((p) => (p.kind || 'message') === 'message');
+    return { feedPosts: feed, chatMessages: chat };
+  }, [posts]);
+
   const groupEvents = allEvents.filter((e) => e.community_id === community.id);
 
-  // Keep the newest group message in view, like a chat app.
+  // Object URL preview for the picked photo/video.
   useEffect(() => {
+    if (!postFile) {
+      setPostPreview(null);
+      return;
+    }
+    const url = URL.createObjectURL(postFile);
+    setPostPreview(url);
+    return () => URL.revokeObjectURL(url);
+  }, [postFile]);
+
+  // Keep the newest chat message in view, like a chat app.
+  useEffect(() => {
+    if (tab !== 'chat') return;
     const list = listRef.current;
     if (list) list.scrollTop = list.scrollHeight;
-  }, [posts.length, community.id]);
+  }, [chatMessages.length, tab, community.id]);
 
   const send = async () => {
     const body = draft.trim();
@@ -85,181 +172,654 @@ export const CommunityDetailModal: React.FC<Props> = ({ community, onClose, onOp
     toggleJoin.mutate(
       { communityId: community.id, isJoined: !!community.is_joined },
       {
+        onSuccess: () => {
+          if (community.is_joined) setScreen('channel');
+        },
         onError: () =>
           showToast(community.is_joined ? 'Could not leave the group. Try again.' : 'Could not join this group.'),
       }
     );
   };
 
+  const onPickMedia = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0] || null;
+    e.target.value = '';
+    if (!file) return;
+    if (!file.type.startsWith('image/') && !file.type.startsWith('video/')) {
+      showToast('Choose a photo or a video');
+      return;
+    }
+    setPostFile(file);
+  };
+
+  const submitPost = async () => {
+    const text = postText.trim();
+    if (posting || (!text && !postFile)) return;
+    if (!me) return;
+    setPosting(true);
+    setUploadPct(postFile ? 0 : null);
+    try {
+      let mediaUrl: string | null = null;
+      let mediaType: 'image' | 'video' | null = null;
+      if (postFile) {
+        mediaType = postFile.type.startsWith('video/') ? 'video' : 'image';
+        mediaUrl = await uploadPostMedia(postFile, me.id, (pct) => setUploadPct(pct));
+      }
+      await createPost.mutateAsync({ communityId: community.id, body: text, mediaUrl, mediaType });
+      setPostText('');
+      setPostFile(null);
+      setTab('posts');
+      feedRef.current?.scrollTo({ top: 0 });
+      showToast('Posted to the community');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Could not publish that post');
+    } finally {
+      setPosting(false);
+      setUploadPct(null);
+    }
+  };
+
+  const onDeletePost = (postId: string) => {
+    deletePost.mutate(
+      { communityId: community.id, postId },
+      {
+        onSuccess: () => showToast('Deleted'),
+        onError: () => showToast('Could not delete that. Try again.'),
+      }
+    );
+  };
+
+  const openChannel = (nextTab: ChannelTab) => {
+    setTab(nextTab);
+    setScreen('channel');
+  };
+
+  const copyInvite = async () => {
+    const ok = await copyCommunityInviteLink(community.id);
+    if (ok) showToast('Invite link copied');
+    else {
+      try {
+        await navigator.clipboard.writeText(communityInviteLink(community.id));
+        showToast('Invite link copied');
+      } catch {
+        showToast('Could not copy the invite link');
+      }
+    }
+  };
+
+  const renderPost = (p: CommunityPostWithAuthor) => {
+    const username = p.author?.username || '';
+    const name = p.author?.display_name || username || 'Member';
+    const isAdminAuthor = adminIds.has(p.author_id);
+    const canDelete = isAdmin || p.author_id === me?.id;
+    const liked = !!p.is_liked_by_user;
+    const likeCount = p.like_count || 0;
+    return (
+      <article key={p.id} data-community-post-id={p.id} className={`border-b px-3 py-3 ${hairline}`}>
+        <div className="flex items-center gap-2.5">
+          <Avatar src={p.author?.avatar_url || null} alt={username || name} size="sm" />
+          <div className="min-w-0 flex-1">
+            <p className={`flex items-center gap-1.5 truncate text-[13.5px] font-semibold ${ink}`}>
+              <span className="truncate">{username || name}</span>
+              {isAdminAuthor && (
+                <span className="inline-flex shrink-0 items-center gap-0.5 rounded-full bg-[#0095F6]/15 px-1.5 py-0.5 text-[10px] font-bold text-[#0095F6]">
+                  <ShieldCheck className="h-3 w-3" /> Admin
+                </span>
+              )}
+            </p>
+            <p className={`text-[11px] ${soft}`}>{timeAgo(p.created_at)}</p>
+          </div>
+          {canDelete && (
+            <button
+              type="button"
+              onClick={() => onDeletePost(p.id)}
+              aria-label={`Delete post by ${username || name}`}
+              className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full transition-colors ${isDarkMode ? 'text-white/60 hover:bg-white/10' : 'text-gray-500 hover:bg-gray-100'}`}
+            >
+              <Trash2 className="h-4 w-4" />
+            </button>
+          )}
+        </div>
+
+        {p.media_url && p.media_type === 'video' && (
+          <video
+            src={p.media_url}
+            controls
+            playsInline
+            preload="metadata"
+            className="mt-2.5 max-h-[440px] w-full rounded-xl bg-black object-contain"
+          />
+        )}
+        {p.media_url && p.media_type !== 'video' && (
+          <img
+            src={p.media_url}
+            alt={p.body ? p.body.slice(0, 80) : 'Community post'}
+            loading="lazy"
+            className="mt-2.5 max-h-[480px] w-full rounded-xl bg-black object-contain"
+          />
+        )}
+        {p.body && (
+          <p className={`mt-2 whitespace-pre-wrap break-words text-[13.5px] leading-relaxed ${ink}`}>{p.body}</p>
+        )}
+
+        <div className="mt-2 flex items-center gap-3">
+          <button
+            type="button"
+            aria-label={liked ? 'Unlike community post' : 'Like community post'}
+            aria-pressed={liked}
+            onClick={() =>
+              togglePostLike.mutate({ communityId: community.id, postId: p.id, isLiked: liked })
+            }
+            className={`inline-flex items-center gap-1.5 rounded-full px-1.5 py-1 text-[12.5px] font-semibold transition-transform active:scale-95 ${
+              liked ? 'text-[#FF3040]' : soft
+            }`}
+          >
+            <Heart className={`h-[18px] w-[18px] ${liked ? 'fill-[#FF3040] text-[#FF3040]' : ''}`} />
+            {likeCount}
+          </button>
+        </div>
+      </article>
+    );
+  };
+
   return createPortal(
     <>
       <div className="fixed inset-0 z-[75] flex items-end justify-center bg-black/70 md:items-center md:p-6">
-        <div className={`relative flex max-h-[92dvh] w-full max-w-[620px] flex-col overflow-hidden rounded-t-3xl md:rounded-3xl ${panel}`}>
-          <div className="relative shrink-0">
-            {community.cover_url ? <img src={community.cover_url} alt="" className="h-36 w-full object-cover" /> : <div className="h-24 w-full bg-[#262626]" />}
-            <button type="button" onClick={onClose} aria-label="Close community" className="absolute right-3 top-3 rounded-full bg-black/60 p-2 text-white"><X className="h-4 w-4" /></button>
-            {community.category && <span className="absolute left-3 top-3 rounded-full bg-black/60 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-[#0095F6]">{community.category}</span>}
-          </div>
-
-          <div className="flex-1 overflow-y-auto px-4 pb-4">
-            <div className="mt-3 flex items-start justify-between gap-3">
-              <div className="min-w-0">
-                <h2 className={`text-lg font-bold leading-snug ${ink}`}>{community.name}</h2>
-                <button
-                  type="button"
-                  onClick={() => setMembersOpen(true)}
-                  className={`mt-0.5 flex items-center gap-1 text-xs ${soft} hover:underline`}
-                  aria-label="View group members"
-                >
-                  <Users className="h-3.5 w-3.5" />
-                  {community.member_count} {community.member_count === 1 ? 'member' : 'members'}
-                  {isOwner ? ' · You are the admin' : ''}
-                  <ChevronRight className="h-3.5 w-3.5" />
-                </button>
-              </div>
-              <button type="button" disabled={toggleJoin.isPending} onClick={join} className={`flex shrink-0 items-center gap-1 rounded-full px-4 py-2 text-xs font-bold disabled:opacity-50 ${community.is_joined ? isDarkMode ? 'bg-white/10 text-[#F5F5F5]' : 'bg-gray-100 text-black' : 'bg-[#0095F6] text-white'}`}>
-                {community.is_joined ? <><Check className="h-3.5 w-3.5" /> Joined</> : 'Join'}
+        <div
+          className={`relative flex h-[92dvh] w-full max-w-[560px] flex-col overflow-hidden rounded-t-3xl md:h-[min(90dvh,860px)] md:rounded-3xl ${panel}`}
+        >
+          {/* Header: back/close, community avatar + name + @handle, info */}
+          <div className={`flex shrink-0 items-center gap-1.5 border-b px-2.5 py-2 ${hairline}`}>
+            {screen === 'channel' ? (
+              <button
+                type="button"
+                onClick={onClose}
+                aria-label="Close community"
+                className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full ${ink}`}
+              >
+                <X className="h-5 w-5" />
               </button>
-            </div>
-            {community.description && <p className={`mt-2 text-sm leading-relaxed ${ink}`}>{community.description}</p>}
-
-            <div className="mt-4 flex items-center justify-between">
-              <p className={`text-sm font-bold ${ink}`}>Group events</p>
-              {canPost && (
-                <button type="button" onClick={() => setCreateEventOpen(true)} className="flex items-center gap-1.5 rounded-full bg-[#0095F6] px-3 py-1.5 text-xs font-bold text-white">
-                  <CalendarPlus className="h-3.5 w-3.5" /> Host event
-                </button>
-              )}
-            </div>
-            {groupEvents.length === 0 ? (
-              <p className={`mt-2 text-xs ${soft}`}>No events in this group yet.</p>
             ) : (
-              <div className="mt-2 flex flex-col gap-2">
-                {groupEvents.map((e) => <EventCard key={e.id} event={e} onOpen={() => onOpenEvent?.(e)} />)}
-              </div>
+              <button
+                type="button"
+                onClick={() => setScreen('channel')}
+                aria-label="Back"
+                className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full ${ink}`}
+              >
+                <ArrowLeft className="h-5 w-5" />
+              </button>
             )}
-
-            <p className={`mt-5 text-sm font-bold ${ink}`}>Group chat</p>
-            {!canPost ? (
-              <p
-                className={`mt-2 rounded-2xl px-4 py-8 text-center text-xs ${soft} ${
-                  isDarkMode ? 'bg-white/[0.03]' : 'bg-[#F7F7F8]'
+            <button
+              type="button"
+              onClick={() => setScreen('info')}
+              className="flex min-w-0 flex-1 items-center gap-2.5 rounded-xl px-1 py-0.5 text-left"
+              aria-label="Open community info"
+            >
+              <span
+                className={`flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-full ${
+                  isDarkMode ? 'bg-white/10' : 'bg-gray-100'
                 }`}
               >
-                Join this group to read the chat and join the conversation.
-              </p>
-            ) : (
-            <div
-              ref={listRef}
-              className={`mt-2 flex max-h-[42dvh] min-h-[120px] flex-col gap-2 overflow-y-auto rounded-2xl px-2 py-3 ${
-                isDarkMode ? 'bg-white/[0.03]' : 'bg-[#F7F7F8]'
-              }`}
+                {community.cover_url ? (
+                  <img src={community.cover_url} alt="" className="h-full w-full object-cover" />
+                ) : (
+                  <span className="text-xs font-bold text-[#0095F6]">{initial}</span>
+                )}
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className={`block truncate text-[15px] font-bold leading-tight ${ink}`}>{community.name}</span>
+                <span className={`block truncate text-[11.5px] leading-tight ${soft}`}>
+                  @{handle} · {community.member_count} {community.member_count === 1 ? 'member' : 'members'}
+                </span>
+              </span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setScreen('info')}
+              aria-label="Community info"
+              className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full ${soft}`}
             >
-              {isLoading ? (
-                <div className="flex justify-center py-8"><Spinner size={22} className={ink} label="Loading group chat" /></div>
-              ) : posts.length === 0 ? (
-                <p className={`py-6 text-center text-xs ${soft}`}>No messages yet. Say hello to the group.</p>
-              ) : (
-                posts.map((p) => {
-                  const mine = !!me && p.author_id === me.id;
-                  const name = p.author?.display_name || p.author?.username || 'Member';
-                  return (
-                    <div key={p.id} className={`flex items-end gap-1.5 ${mine ? 'justify-end' : 'justify-start'}`}>
-                      {!mine && (
-                        <Avatar src={p.author?.avatar_url || null} alt={p.author?.username || 'Member'} size="sm" />
-                      )}
-                      <div className={`flex max-w-[78%] flex-col ${mine ? 'items-end' : 'items-start'}`}>
-                        {!mine && (
-                          <span className="mb-0.5 pl-1 text-[10.5px] font-semibold text-[#4DAFFF]">
-                            {name}
-                          </span>
-                        )}
-                        <div
-                          className={`whitespace-pre-wrap break-words rounded-2xl px-3 py-2 text-[13.5px] leading-relaxed ${
-                            mine
-                              ? 'rounded-br-md bg-[#0095F6] text-white'
-                              : isDarkMode
-                                ? 'rounded-bl-md bg-white/10 text-[#F5F5F5]'
-                                : 'rounded-bl-md bg-white text-black'
-                          }`}
-                        >
-                          {p.body}
-                        </div>
-                        <span className={`mt-0.5 px-1 text-[10px] ${soft}`}>{timeAgo(p.created_at)}</span>
-                      </div>
-                    </div>
-                  );
-                })
-              )}
-            </div>
-            )}
+              <Info className="h-5 w-5" />
+            </button>
           </div>
 
-          <div className={`relative shrink-0 border-t px-3 py-3 ${hairline}`}>
-            {canPost ? (
-              <>
-                {emojiOpen && (
-                  <div className={`absolute bottom-full left-3 right-3 z-10 mb-2 grid grid-cols-8 gap-1 rounded-2xl border p-2 shadow-xl ${hairline} ${panel}`}>
-                    {EMOJIS.map((emoji) => (
-                      <button
-                        key={emoji}
-                        type="button"
-                        onClick={() => addEmoji(emoji)}
-                        aria-label={`Add ${emoji}`}
-                        className="flex h-9 w-9 items-center justify-center rounded-lg text-xl transition-colors hover:bg-black/10 active:scale-90 dark:hover:bg-white/10"
-                      >
-                        {emoji}
-                      </button>
-                    ))}
-                  </div>
+          {/* Screen: channel (Posts / Chat) */}
+          {screen === 'channel' && !canPost && (
+            <div className="flex flex-1 flex-col items-center justify-center gap-2 px-6 text-center">
+              <span
+                className={`flex h-24 w-24 items-center justify-center overflow-hidden rounded-full ${
+                  isDarkMode ? 'bg-white/10' : 'bg-gray-100'
+                }`}
+              >
+                {community.cover_url ? (
+                  <img src={community.cover_url} alt="" className="h-full w-full object-cover" />
+                ) : (
+                  <span className="text-2xl font-bold text-[#0095F6]">{initial}</span>
                 )}
-                <div className="flex items-center gap-2">
+              </span>
+              <p className={`mt-2 text-lg font-bold ${ink}`}>{community.name}</p>
+              <p className={`text-sm ${soft}`}>
+                @{handle} · {community.member_count} {community.member_count === 1 ? 'member' : 'members'}
+              </p>
+              {community.description && (
+                <p className={`mt-1 max-w-[380px] text-[13px] leading-relaxed ${ink}`}>{community.description}</p>
+              )}
+              <button
+                type="button"
+                onClick={join}
+                disabled={toggleJoin.isPending}
+                className="mt-4 rounded-xl bg-[#0095F6] px-8 py-2.5 text-sm font-bold text-white transition-colors hover:bg-[#0084DA] disabled:opacity-50"
+              >
+                Join group
+              </button>
+              <p className={`mt-1 max-w-[320px] text-xs leading-relaxed ${soft}`}>
+                Join this group to see posts, post photos and videos, and chat with members.
+              </p>
+            </div>
+          )}
+
+          {screen === 'channel' && canPost && (
+            <>
+              <div className={`grid shrink-0 grid-cols-2 border-b ${hairline}`} role="tablist" aria-label="Community sections">
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={tab === 'posts'}
+                  onClick={() => setTab('posts')}
+                  className={`flex items-center justify-center gap-2 py-2.5 text-[12.5px] font-bold transition-colors ${
+                    tab === 'posts' ? `${ink} border-b-2 border-[#0095F6]` : soft
+                  }`}
+                >
+                  <LayoutGrid className="h-4 w-4" /> Posts
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={tab === 'chat'}
+                  onClick={() => setTab('chat')}
+                  className={`flex items-center justify-center gap-2 py-2.5 text-[12.5px] font-bold transition-colors ${
+                    tab === 'chat' ? `${ink} border-b-2 border-[#0095F6]` : soft
+                  }`}
+                >
+                  <MessageCircle className="h-4 w-4" /> Chat
+                </button>
+              </div>
+
+              {tab === 'posts' && (
+                <>
+                  <div ref={feedRef} className="flex-1 overflow-y-auto overscroll-contain">
+                    {isLoading ? (
+                      <div className="flex justify-center py-10">
+                        <Spinner size={22} className={ink} label="Loading community posts" />
+                      </div>
+                    ) : feedPosts.length === 0 ? (
+                      <div className={`flex flex-col items-center gap-1.5 px-6 py-12 text-center ${soft}`}>
+                        <LayoutGrid className="h-8 w-8 opacity-60" />
+                        <p className={`text-sm font-semibold ${ink}`}>No posts yet</p>
+                        <p className="max-w-[280px] text-xs leading-relaxed">
+                          Share a photo, video or update with the group.
+                        </p>
+                      </div>
+                    ) : (
+                      feedPosts.map(renderPost)
+                    )}
+                  </div>
+
+                  {/* Composer for feed posts: photo/video + caption */}
+                  <div className={`shrink-0 border-t px-3 py-2.5 ${hairline}`}>
+                    {postFile && (
+                      <div className={`mb-2 flex items-center gap-2.5 rounded-xl p-2 ${isDarkMode ? 'bg-white/5' : 'bg-[#F5F5F5]'}`}>
+                        {postFile.type.startsWith('video/') ? (
+                          <span className="flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-black text-white">
+                            <Film className="h-5 w-5" />
+                          </span>
+                        ) : (
+                          <img src={postPreview || undefined} alt="" className="h-12 w-12 shrink-0 rounded-lg object-cover" />
+                        )}
+                        <div className="min-w-0 flex-1">
+                          <p className={`truncate text-xs font-semibold ${ink}`}>{postFile.name}</p>
+                          <p className={`text-[11px] ${soft}`}>
+                            {posting && uploadPct !== null ? `Uploading… ${uploadPct}%` : 'Ready to post'}
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setPostFile(null)}
+                          disabled={posting}
+                          aria-label="Remove attachment"
+                          className={`flex h-8 w-8 items-center justify-center rounded-full ${soft} disabled:opacity-40`}
+                        >
+                          <X className="h-4 w-4" />
+                        </button>
+                      </div>
+                    )}
+                    <div className="flex items-center gap-2">
+                      <input
+                        ref={fileRef}
+                        type="file"
+                        accept="image/*,video/*"
+                        onChange={onPickMedia}
+                        className="hidden"
+                        aria-label="Community post media"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => fileRef.current?.click()}
+                        disabled={posting}
+                        aria-label="Add photo or video"
+                        className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-full transition-colors disabled:opacity-40 ${
+                          isDarkMode ? 'text-[#4DAFFF] hover:bg-white/10' : 'text-[#0095F6] hover:bg-gray-100'
+                        }`}
+                      >
+                        <ImagePlus className="h-5 w-5" />
+                      </button>
+                      <input
+                        value={postText}
+                        onChange={(e) => setPostText(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' && !e.shiftKey) {
+                            e.preventDefault();
+                            void submitPost();
+                          }
+                        }}
+                        placeholder="Write a caption…"
+                        maxLength={2000}
+                        disabled={posting}
+                        aria-label="Post caption"
+                        className={`min-w-0 flex-1 rounded-full border-none px-4 py-2.5 text-sm outline-none focus:ring-2 focus:ring-[#0095F6] ${field}`}
+                      />
+                      <button
+                        type="button"
+                        onClick={() => void submitPost()}
+                        disabled={posting || (!postText.trim() && !postFile)}
+                        aria-label="Create community post"
+                        className="shrink-0 rounded-full bg-[#0095F6] px-4 py-2 text-[12.5px] font-bold text-white transition-colors hover:bg-[#0084DA] disabled:opacity-40"
+                      >
+                        {posting ? 'Posting…' : 'Post'}
+                      </button>
+                    </div>
+                  </div>
+                </>
+              )}
+
+              {tab === 'chat' && (
+                <>
+                  <div ref={listRef} className="flex flex-1 flex-col gap-2 overflow-y-auto overscroll-contain px-3 py-3">
+                    {isLoading ? (
+                      <div className="flex justify-center py-8">
+                        <Spinner size={22} className={ink} label="Loading group chat" />
+                      </div>
+                    ) : chatMessages.length === 0 ? (
+                      <p className={`py-8 text-center text-xs ${soft}`}>No messages yet. Say hello to the group.</p>
+                    ) : (
+                      chatMessages.map((p) => {
+                        const mine = !!me && p.author_id === me.id;
+                        const name = p.author?.display_name || p.author?.username || 'Member';
+                        const canDelete = isAdmin || mine;
+                        return (
+                          <div key={p.id} className={`flex items-end gap-1.5 ${mine ? 'justify-end' : 'justify-start'}`}>
+                            {!mine && <Avatar src={p.author?.avatar_url || null} alt={p.author?.username || 'Member'} size="sm" />}
+                            <div className={`flex max-w-[78%] flex-col ${mine ? 'items-end' : 'items-start'}`}>
+                              {!mine && (
+                                <span className="mb-0.5 pl-1 text-[10.5px] font-semibold text-[#4DAFFF]">
+                                  {name}
+                                </span>
+                              )}
+                              <div
+                                className={`whitespace-pre-wrap break-words rounded-2xl px-3 py-2 text-[13.5px] leading-relaxed ${
+                                  mine
+                                    ? 'rounded-br-md bg-[#0095F6] text-white'
+                                    : isDarkMode
+                                      ? 'rounded-bl-md bg-white/10 text-[#F5F5F5]'
+                                      : 'rounded-bl-md bg-[#F0F0F0] text-black'
+                                }`}
+                              >
+                                {p.body}
+                              </div>
+                              <span className={`mt-0.5 flex items-center gap-1.5 px-1 text-[10px] ${soft}`}>
+                                {timeAgo(p.created_at)}
+                                {canDelete && (
+                                  <button
+                                    type="button"
+                                    onClick={() => onDeletePost(p.id)}
+                                    aria-label="Delete message"
+                                    className={`opacity-70 transition-opacity hover:opacity-100`}
+                                  >
+                                    <Trash2 className="h-3 w-3" />
+                                  </button>
+                                )}
+                              </span>
+                            </div>
+                          </div>
+                        );
+                      })
+                    )}
+                  </div>
+
+                  <div className={`relative shrink-0 border-t px-3 py-3 ${hairline}`}>
+                    {emojiOpen && (
+                      <div className={`absolute bottom-full left-3 right-3 z-10 mb-2 grid grid-cols-8 gap-1 rounded-2xl border p-2 shadow-xl ${hairline} ${panel}`}>
+                        {EMOJIS.map((emoji) => (
+                          <button
+                            key={emoji}
+                            type="button"
+                            onClick={() => addEmoji(emoji)}
+                            aria-label={`Add ${emoji}`}
+                            className={`flex h-9 w-9 items-center justify-center rounded-lg text-xl transition-colors active:scale-90 ${isDarkMode ? 'hover:bg-white/10' : 'hover:bg-black/10'}`}
+                          >
+                            {emoji}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setEmojiOpen((v) => !v)}
+                        aria-label={emojiOpen ? 'Close emojis' : 'Add emoji'}
+                        aria-expanded={emojiOpen}
+                        className={`shrink-0 rounded-full p-2.5 transition-colors ${isDarkMode ? 'text-[#B0B0B0] hover:bg-white/10' : 'text-gray-500 hover:bg-gray-100'}`}
+                      >
+                        <Smile className="h-5 w-5" />
+                      </button>
+                      <input
+                        ref={inputRef}
+                        value={draft}
+                        onChange={(e) => setDraft(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') void send();
+                        }}
+                        placeholder="Message this group…"
+                        maxLength={2000}
+                        aria-label="Group chat message"
+                        className={`min-w-0 flex-1 rounded-full border-none px-4 py-2.5 text-sm outline-none focus:ring-2 focus:ring-[#0095F6] ${field}`}
+                      />
+                      <button
+                        type="button"
+                        onClick={() => void send()}
+                        disabled={!draft.trim() || postMessage.isPending}
+                        aria-label="Send message to group"
+                        className="shrink-0 rounded-full bg-[#0095F6] p-2.5 text-white disabled:opacity-40"
+                      >
+                        <Send className="h-4 w-4" />
+                      </button>
+                    </div>
+                  </div>
+                </>
+              )}
+            </>
+          )}
+
+          {/* Screen: community info (like the channel profile) */}
+          {screen === 'info' && (
+            <div className="flex-1 overflow-y-auto overscroll-contain">
+              <div className="flex flex-col items-center px-4 pb-5 pt-6 text-center">
+                <span
+                  className={`flex h-24 w-24 items-center justify-center overflow-hidden rounded-full ${
+                    isDarkMode ? 'bg-white/10' : 'bg-gray-100'
+                  }`}
+                >
+                  {community.cover_url ? (
+                    <img src={community.cover_url} alt="" className="h-full w-full object-cover" />
+                  ) : (
+                    <span className="text-3xl font-bold text-[#0095F6]">{initial}</span>
+                  )}
+                </span>
+                <h2 className={`mt-3 text-xl font-bold leading-tight ${ink}`}>{community.name}</h2>
+                <p className={`text-sm ${soft}`}>@{handle}</p>
+                <p className={`mt-0.5 text-[12px] ${soft}`}>
+                  {community.member_count} {community.member_count === 1 ? 'member' : 'members'}
+                  {community.category ? ` · ${community.category}` : ''}
+                </p>
+                {community.description && (
+                  <p className={`mt-3 max-w-[420px] text-[13px] leading-relaxed ${ink}`}>{community.description}</p>
+                )}
+
+                <div className="mt-5 flex items-center justify-center gap-10">
+                  <button type="button" onClick={() => openChannel('posts')} className="flex flex-col items-center gap-1">
+                    <span className={`flex h-11 w-11 items-center justify-center rounded-full ${isDarkMode ? 'bg-white/5' : 'bg-gray-100'} ${ink}`}>
+                      <LayoutGrid className="h-5 w-5" />
+                    </span>
+                    <span className={`text-[11.5px] font-medium ${ink}`}>Posts</span>
+                  </button>
+                  <button type="button" onClick={() => openChannel('chat')} className="flex flex-col items-center gap-1">
+                    <span className={`flex h-11 w-11 items-center justify-center rounded-full ${isDarkMode ? 'bg-white/5' : 'bg-gray-100'} ${ink}`}>
+                      <MessageCircle className="h-5 w-5" />
+                    </span>
+                    <span className={`text-[11.5px] font-medium ${ink}`}>Chat</span>
+                  </button>
+                  <button type="button" onClick={() => setScreen('members')} className="flex flex-col items-center gap-1" aria-label="View group members">
+                    <span className={`flex h-11 w-11 items-center justify-center rounded-full ${isDarkMode ? 'bg-white/5' : 'bg-gray-100'} ${ink}`}>
+                      <Users className="h-5 w-5" />
+                    </span>
+                    <span className={`text-[11.5px] font-medium ${ink}`}>People</span>
+                  </button>
+                </div>
+              </div>
+
+              <div className={`mx-4 mb-4 overflow-hidden rounded-2xl border ${hairline}`}>
+                <button
+                  type="button"
+                  onClick={() => void copyInvite()}
+                  aria-label="Copy invite link"
+                  className={`flex w-full items-center gap-3 px-4 py-3 text-left transition-colors ${isDarkMode ? 'hover:bg-white/5' : 'hover:bg-gray-50'} border-b ${hairline}`}
+                >
+                  <Link2 className={`h-5 w-5 shrink-0 ${ink}`} />
+                  <span className="min-w-0 flex-1">
+                    <span className={`block text-[13.5px] font-semibold ${ink}`}>Invite link</span>
+                    <span className={`block truncate text-[11.5px] ${soft}`}>{communityInviteLink(community.id)}</span>
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setScreen('members')}
+                  aria-label="People in this community"
+                  className={`flex w-full items-center gap-3 px-4 py-3 text-left transition-colors ${isDarkMode ? 'hover:bg-white/5' : 'hover:bg-gray-50'} border-b ${hairline}`}
+                >
+                  <Users className={`h-5 w-5 shrink-0 ${ink}`} />
+                  <span className="min-w-0 flex-1">
+                    <span className={`block text-[13.5px] font-semibold ${ink}`}>People</span>
+                    <span className={`block truncate text-[11.5px] ${soft}`}>
+                      {members.length > 0
+                        ? members.slice(0, 3).map((m) => `@${m.profile?.username || 'member'}`).join(', ') +
+                          (members.length > 3 ? ` +${members.length - 3} more` : '')
+                        : 'No members yet'}
+                    </span>
+                  </span>
+                </button>
+
+                {isAdmin && (
                   <button
                     type="button"
-                    onClick={() => setEmojiOpen((v) => !v)}
-                    aria-label={emojiOpen ? 'Close emojis' : 'Add emoji'}
-                    aria-expanded={emojiOpen}
-                    className={`shrink-0 rounded-full p-2.5 transition-colors ${isDarkMode ? 'text-[#B0B0B0] hover:bg-white/10' : 'text-gray-500 hover:bg-gray-100'}`}
+                    onClick={() => setScreen('members')}
+                    aria-label="Open admin controls"
+                    className={`flex w-full items-center gap-3 px-4 py-3 text-left transition-colors ${isDarkMode ? 'hover:bg-white/5' : 'hover:bg-gray-50'} border-b ${hairline}`}
                   >
-                    <Smile className="h-5 w-5" />
+                    <ShieldCheck className={`h-5 w-5 shrink-0 ${ink}`} />
+                    <span className="min-w-0 flex-1">
+                      <span className={`block text-[13.5px] font-semibold ${ink}`}>Admin controls</span>
+                      <span className={`block text-[11.5px] ${soft}`}>
+                        {isOwner ? 'Remove, block or make members admins' : 'Remove or block members'}
+                      </span>
+                    </span>
                   </button>
-                  <input
-                    ref={inputRef}
-                    value={draft}
-                    onChange={(e) => setDraft(e.target.value)}
-                    onKeyDown={(e) => { if (e.key === 'Enter') void send(); }}
-                    placeholder="Message this group…"
-                    maxLength={2000}
-                    className={`min-w-0 flex-1 rounded-full border-none px-4 py-2.5 text-sm outline-none focus:ring-2 focus:ring-[#0095F6] ${field}`}
-                  />
-                  <button type="button" onClick={() => void send()} disabled={!draft.trim() || postMessage.isPending} aria-label="Send message to group" className="shrink-0 rounded-full bg-[#0095F6] p-2.5 text-white disabled:opacity-40"><Send className="h-4 w-4" /></button>
-                </div>
-              </>
-            ) : (
-              <p className={`text-center text-xs ${soft}`}>Join this group to chat with members and host events.</p>
-            )}
-          </div>
+                )}
 
-          {membersOpen && (
-            <div className={`absolute inset-0 z-20 flex flex-col ${panel}`}>
-              <div className={`flex shrink-0 items-center gap-2 border-b px-4 py-3 ${hairline}`}>
-                <button type="button" onClick={() => setMembersOpen(false)} aria-label="Back" className={`rounded-full p-1 ${soft}`}>
-                  <ArrowLeft className="h-5 w-5" />
+                <div className="px-4 py-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <p className={`text-[13.5px] font-semibold ${ink}`}>Group events</p>
+                    {canPost && (
+                      <button
+                        type="button"
+                        onClick={() => setCreateEventOpen(true)}
+                        className="flex items-center gap-1.5 rounded-full bg-[#0095F6] px-3 py-1.5 text-xs font-bold text-white"
+                      >
+                        <CalendarPlus className="h-3.5 w-3.5" /> Host event
+                      </button>
+                    )}
+                  </div>
+                  {groupEvents.length === 0 ? (
+                    <p className={`mt-2 text-xs ${soft}`}>No events in this group yet.</p>
+                  ) : (
+                    <div className="mt-2 flex flex-col gap-2">
+                      {groupEvents.map((e) => (
+                        <EventCard key={e.id} event={e} onOpen={() => onOpenEvent?.(e)} />
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              <div className="px-4 pb-5">
+                <button
+                  type="button"
+                  onClick={join}
+                  disabled={toggleJoin.isPending}
+                  className={`w-full rounded-xl py-3 text-sm font-bold transition-colors disabled:opacity-50 ${
+                    community.is_joined
+                      ? isDarkMode
+                        ? 'border border-white/20 text-[#F5F5F5] hover:bg-white/5'
+                        : 'border border-black/15 text-black hover:bg-gray-50'
+                      : 'bg-[#0095F6] text-white hover:bg-[#0084DA]'
+                  }`}
+                >
+                  {community.is_joined ? (
+                    <span className="inline-flex items-center gap-1.5">
+                      <Check className="h-4 w-4" /> Joined{isOwner ? ' · You are the admin' : ''}
+                    </span>
+                  ) : (
+                    'Join group'
+                  )}
                 </button>
+                <p className={`mt-2 text-center text-[11px] leading-relaxed ${soft}`}>
+                  {isOwner
+                    ? 'You are the admin. Tap Joined to leave this group.'
+                    : community.is_joined
+                      ? 'Tap Joined to leave this group.'
+                      : 'Join this group to post, chat and see members.'}
+                </p>
+              </div>
+            </div>
+          )}
+
+          {/* Screen: members (+ admin controls) */}
+          {screen === 'members' && (
+            <div className="flex min-h-0 flex-1 flex-col">
+              <div className={`flex shrink-0 items-center gap-2 px-4 pb-2 pt-3 ${hairline}`}>
                 <div className="min-w-0 flex-1">
                   <p className={`text-sm font-bold ${ink}`}>Members</p>
                   <p className={`text-[11px] ${soft}`}>{members.length} in this group</p>
                 </div>
-                <button type="button" onClick={() => setMembersOpen(false)} aria-label="Close members" className={`rounded-full p-1 ${soft}`}>
-                  <X className="h-5 w-5" />
-                </button>
               </div>
-              {isOwner && (
-                <p className={`px-4 pt-3 text-[11px] leading-relaxed ${soft}`}>
-                  You are the admin. Remove someone to take them out of the group. Block also stops them from joining again.
+              {isAdmin && (
+                <p className={`shrink-0 px-4 pb-2 text-[11px] leading-relaxed ${soft}`}>
+                  {isOwner
+                    ? 'You are the admin. Make someone an admin to help moderate. Remove takes them out of the group; Block also stops them from joining again.'
+                    : 'You are an admin. You can remove or block members who are not admins.'}
                 </p>
               )}
-              <div className="flex-1 overflow-y-auto px-4 py-3">
+              <div className="flex-1 overflow-y-auto px-4 py-2">
                 {members.length === 0 ? (
                   <p className={`py-8 text-center text-xs ${soft}`}>No members yet.</p>
                 ) : (
@@ -267,57 +827,102 @@ export const CommunityDetailModal: React.FC<Props> = ({ community, onClose, onOp
                     {members.map((m) => {
                       const name = m.profile?.display_name || m.profile?.username || 'Member';
                       const username = m.profile?.username || '';
-                      const canManage = isOwner && m.user_id !== me?.id;
+                      const isGroupOwner = m.role === 'owner' || m.user_id === community.created_by;
+                      const isModerator = m.role === 'moderator';
+                      const isSelf = m.user_id === me?.id;
+                      const canPromote = isOwner && !isSelf && !isGroupOwner;
+                      const canModerate =
+                        (isOwner || isModerator) && !isSelf && !isGroupOwner && (isOwner || !isModerator);
                       return (
                         <li key={m.user_id} className="flex items-center gap-3 py-2">
                           <Avatar src={m.profile?.avatar_url || null} alt={username || name} size="sm" />
                           <div className="min-w-0 flex-1">
                             <p className={`truncate text-[13px] font-semibold ${ink}`}>
                               {name}
-                              {(m.role === 'owner' || m.user_id === community.created_by) && (
-                                <span className="ml-1.5 rounded-full bg-[#0095F6]/15 px-1.5 py-0.5 text-[10px] font-bold text-[#0095F6]">Admin</span>
+                              {(isGroupOwner || isModerator) && (
+                                <span className="ml-1.5 rounded-full bg-[#0095F6]/15 px-1.5 py-0.5 text-[10px] font-bold text-[#0095F6]">
+                                  Admin
+                                </span>
                               )}
                             </p>
                             {username && <p className={`truncate text-[11.5px] ${soft}`}>@{username}</p>}
                           </div>
-                          {canManage && (
-                            <div className="flex shrink-0 items-center gap-1.5">
-                              <button
-                                type="button"
-                                disabled={removeMember.isPending}
-                                onClick={() => {
-                                  removeMember.mutate(
-                                    { communityId: community.id, userId: m.user_id },
-                                    {
-                                      onSuccess: () => showToast(`Removed @${username || name} from the group`),
-                                      onError: () => showToast('Could not remove this member. Try again.'),
-                                    }
-                                  );
-                                }}
-                                aria-label={`Remove ${name} from group`}
-                                className={`rounded-lg border px-2.5 py-1.5 text-[11.5px] font-semibold transition-colors disabled:opacity-50 ${
-                                  isDarkMode ? 'border-white/20 text-[#F5F5F5] hover:bg-white/5' : 'border-black/15 text-black hover:bg-gray-50'
-                                }`}
-                              >
-                                <span className="inline-flex items-center gap-1"><UserMinus className="h-3.5 w-3.5" /> Remove</span>
-                              </button>
-                              <button
-                                type="button"
-                                disabled={blockMember.isPending}
-                                onClick={() => {
-                                  blockMember.mutate(
-                                    { communityId: community.id, userId: m.user_id },
-                                    {
-                                      onSuccess: () => showToast(`Blocked @${username || name} from the group`),
-                                      onError: () => showToast('Could not block this member. Try again.'),
-                                    }
-                                  );
-                                }}
-                                aria-label={`Block ${name} from group`}
-                                className="rounded-lg bg-[#FF3040] px-2.5 py-1.5 text-[11.5px] font-semibold text-white transition-colors hover:bg-[#E02636] disabled:opacity-50"
-                              >
-                                <span className="inline-flex items-center gap-1"><Ban className="h-3.5 w-3.5" /> Block</span>
-                              </button>
+                          {(canPromote || canModerate) && (
+                            <div className="flex shrink-0 items-center gap-1">
+                              {canPromote && (
+                                <button
+                                  type="button"
+                                  disabled={updateRole.isPending}
+                                  onClick={() => {
+                                    const nextRole = isModerator ? 'member' : 'moderator';
+                                    updateRole.mutate(
+                                      { communityId: community.id, userId: m.user_id, role: nextRole },
+                                      {
+                                        onSuccess: () =>
+                                          showToast(
+                                            nextRole === 'moderator'
+                                              ? `@${username || name} is now an admin`
+                                              : `@${username || name} is no longer an admin`
+                                          ),
+                                        onError: () => showToast('Could not change admin role. Try again.'),
+                                      }
+                                    );
+                                  }}
+                                  aria-label={isModerator ? `Dismiss ${name} as admin` : `Make ${name} an admin`}
+                                  title={isModerator ? 'Remove admin' : 'Make admin'}
+                                  className={`flex h-8 w-8 items-center justify-center rounded-lg border transition-colors disabled:opacity-50 ${
+                                    isDarkMode
+                                      ? 'border-white/20 text-[#F5F5F5] hover:bg-white/5'
+                                      : 'border-black/15 text-black hover:bg-gray-50'
+                                  }`}
+                                >
+                                  {isModerator ? <ShieldMinus className="h-4 w-4" /> : <ShieldPlus className="h-4 w-4" />}
+                                </button>
+                              )}
+                              {canModerate && (
+                                <>
+                                  <button
+                                    type="button"
+                                    disabled={removeMember.isPending}
+                                    onClick={() => {
+                                      removeMember.mutate(
+                                        { communityId: community.id, userId: m.user_id },
+                                        {
+                                          onSuccess: () => showToast(`Removed @${username || name} from the group`),
+                                          onError: () => showToast('Could not remove this member. Try again.'),
+                                        }
+                                      );
+                                    }}
+                                    aria-label={`Remove ${name} from group`}
+                                    title="Remove from group"
+                                    className={`flex h-8 w-8 items-center justify-center rounded-lg border transition-colors disabled:opacity-50 ${
+                                      isDarkMode
+                                        ? 'border-white/20 text-[#F5F5F5] hover:bg-white/5'
+                                        : 'border-black/15 text-black hover:bg-gray-50'
+                                    }`}
+                                  >
+                                    <UserMinus className="h-4 w-4" />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={blockMember.isPending}
+                                    onClick={() => {
+                                      blockMember.mutate(
+                                        { communityId: community.id, userId: m.user_id },
+                                        {
+                                          onSuccess: () => showToast(`Blocked @${username || name} from the group`),
+                                          onError: () => showToast('Could not block this member. Try again.'),
+                                        }
+                                      );
+                                    }}
+                                    aria-label={`Block ${name} from group`}
+                                    title="Block from group"
+                                    className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#FF3040] text-white transition-colors hover:bg-[#E02636] disabled:opacity-50"
+                                  >
+                                    <Ban className="h-4 w-4" />
+                                  </button>
+                                </>
+                              )}
                             </div>
                           )}
                         </li>
@@ -330,7 +935,9 @@ export const CommunityDetailModal: React.FC<Props> = ({ community, onClose, onOp
           )}
         </div>
       </div>
-      {createEventOpen && <CreateEventModal onClose={() => setCreateEventOpen(false)} defaultCommunityId={community.id} lockCommunity />}
+      {createEventOpen && (
+        <CreateEventModal onClose={() => setCreateEventOpen(false)} defaultCommunityId={community.id} lockCommunity />
+      )}
     </>,
     document.body
   );

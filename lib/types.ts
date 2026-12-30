@@ -169,6 +169,8 @@ export interface Message {
 export interface Community {
   id: string;
   name: string;
+  /** Public @handle shown in the community header (added in migration 018). */
+  username?: string | null;
   description: string | null;
   category: string | null;
   cover_url: string | null;
@@ -217,6 +219,12 @@ export interface CommunityPost {
   community_id: string;
   author_id: string;
   body: string;
+  /** 'message' = group chat message, 'post' = feed post (text, photo or video). */
+  kind?: 'message' | 'post';
+  media_url?: string | null;
+  media_type?: 'image' | 'video' | null;
+  like_count?: number;
+  is_liked_by_user?: boolean;
   created_at: string;
 }
 

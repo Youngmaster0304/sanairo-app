@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Search, Users, Check, Plus, X, Compass, MessageSquare, UserPlus } from 'lucide-react';
 import {
   useCommunities,
@@ -27,7 +27,7 @@ type ExploreTab = 'people' | 'communities';
  * own search, categories and create flow.
  */
 export const ExploreView: React.FC = () => {
-  const { isDarkMode, showToast, setPublicProfileUsername } = useUIStore();
+  const { isDarkMode, showToast, setPublicProfileUsername, pendingCommunityId, setPendingCommunityId } = useUIStore();
   const myId = useAuthStore((s) => s.user?.id);
   const [tab, setTab] = useState<ExploreTab>('people');
   const [searchQuery, setSearchQuery] = useState('');
@@ -52,6 +52,21 @@ export const ExploreView: React.FC = () => {
 
   // Fixed chips: retired categories on old groups never become filters.
   const categories = useMemo(() => ['All', ...COMMUNITY_CATEGORY_OPTIONS], []);
+
+  // Invite link (?community=<id>): open that community once the list is ready.
+  useEffect(() => {
+    if (!pendingCommunityId || loadingCommunities) return;
+    const target = communities.find((c) => c.id === pendingCommunityId);
+    setPendingCommunityId(null);
+    if (target) {
+      setTab('communities');
+      setSearchQuery('');
+      setCategoryFilter('All');
+      setSelectedCommunity(target);
+    } else {
+      showToast('That community is no longer available');
+    }
+  }, [pendingCommunityId, loadingCommunities, communities, setPendingCommunityId, showToast]);
 
   const query = searchQuery.trim().toLowerCase().replace(/^@+/, '');
   const filteredCommunities = communities

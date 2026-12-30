@@ -550,11 +550,9 @@ const ReelItem: React.FC<{
             aria-label={authorUsername ? `View ${authorUsername}'s profile` : 'Profile unavailable'}
             disabled={!authorUsername}
             onClick={openAuthorProfile}
-            className="shrink-0 rounded-full bg-gradient-to-tr from-[#FEDA75] via-[#D62976] to-[#962FBF] p-[2px] transition-transform active:scale-95 disabled:cursor-default"
+            className="flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-full ring-1 ring-white/25 transition-transform active:scale-95 disabled:cursor-default"
           >
-            <span className="block overflow-hidden rounded-full border-2 border-black">
-              <Avatar src={post.author.avatar_url} alt={authorUsername || 'Member'} size="sm" />
-            </span>
+            <Avatar src={post.author.avatar_url} alt={authorUsername || 'Member'} size="sm" />
           </button>
           <button
             type="button"

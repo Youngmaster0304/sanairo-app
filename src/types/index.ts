@@ -1,5 +1,5 @@
 ﻿export * from '../../lib/types';
-import { Post, Profile, Course, Community, Event, EventTicket, Notification } from '../../lib/types';
+import { Post, Profile, Course, Community, CommunityPost, Event, EventTicket, Notification } from '../../lib/types';
 
 export type TabType = 'feed' | 'discover' | 'create' | 'reels' | 'profile';
 
@@ -41,12 +41,7 @@ export interface EventAttendee extends EventTicket {
   profile: { id: string; username: string; display_name: string | null; avatar_url: string | null } | null;
 }
 
-export interface CommunityPostWithAuthor {
-  id: string;
-  community_id: string;
-  author_id: string;
-  body: string;
-  created_at: string;
+export interface CommunityPostWithAuthor extends CommunityPost {
   author?: { id: string; username: string; display_name: string | null; avatar_url: string | null } | null;
 }
 

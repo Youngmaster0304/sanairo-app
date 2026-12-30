@@ -42,6 +42,14 @@ export function postWebLink(postId: string): string {
   return `${publicAppUrl()}/?post=${encodeURIComponent(postId)}`;
 }
 
+export function communityInviteLink(communityId: string): string {
+  return `${publicAppUrl()}/?community=${encodeURIComponent(communityId)}`;
+}
+
+export async function copyCommunityInviteLink(communityId: string): Promise<boolean> {
+  return copyToClipboard(communityInviteLink(communityId));
+}
+
 function shareText(post: ShareablePost): string {
   const author = post.author?.username ? `@${post.author.username}` : 'Someone';
   const caption = post.caption?.trim();

@@ -38,6 +38,9 @@ interface UIStore {
   /** Post opened from a shared link (?post=<id>) */
   sharedPostId: string | null;
   setSharedPostId: (id: string | null) => void;
+  /** Community opened from an invite link (?community=<id>) */
+  pendingCommunityId: string | null;
+  setPendingCommunityId: (id: string | null) => void;
   /** Profile opened by tapping an author/avatar anywhere in the app */
   publicProfileUsername: string | null;
   setPublicProfileUsername: (username: string | null) => void;
@@ -135,6 +138,8 @@ export const useUIStore = create<UIStore>((set) => ({
     set((state) => (state.themeMode === 'system' ? { isDarkMode: prefersDark } : state)),
   sharedPostId: null,
   setSharedPostId: (id) => set({ sharedPostId: id }),
+  pendingCommunityId: null,
+  setPendingCommunityId: (id) => set({ pendingCommunityId: id }),
   publicProfileUsername: null,
   setPublicProfileUsername: (username) => set({ publicProfileUsername: username }),
   reelFocusPostId: null,

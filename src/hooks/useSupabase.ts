@@ -2023,18 +2023,34 @@ export function useCreateCommunity() {
       const { data: { user } } = await supabase.auth.getUser();
       if (!user) throw new Error('Not authenticated');
 
-      const { data, error } = await supabase
-        .from('communities')
-        .insert({
-          name: input.name,
-          description: input.description,
-          category: input.category || null,
-          cover_url: input.coverUrl,
-          created_by: user.id,
-        })
-        .select('*')
-        .single();
+      // Public @handle: letters and digits from the name plus a short random
+      // suffix so two groups with the same name never collide.
+      const base =
+        input.name
+          .toLowerCase()
+          .normalize('NFKD')
+          .replace(/[^a-z0-9]/g, '')
+          .slice(0, 20) || 'community';
+      let data: any = null;
+      let error: any = null;
+      for (let attempt = 0; attempt < 5; attempt++) {
+        const username = `${base}${Math.random().toString(36).slice(2, 6).replace(/[^a-z0-9]/g, 'x')}`;
+        ({ data, error } = await supabase
+          .from('communities')
+          .insert({
+            name: input.name,
+            username,
+            description: input.description,
+            category: input.category || null,
+            cover_url: input.coverUrl,
+            created_by: user.id,
+          })
+          .select('*')
+          .single());
+        if (!error || (error as { code?: string }).code !== '23505') break;
+      }
       if (error) throw error;
+      if (!data) throw new Error('Could not create the community');
 
       // The creator is the first member, otherwise they cannot post in their own group.
       await supabase
@@ -2091,16 +2107,134 @@ export function useCommunityPosts(communityId: string | null) {
         : { data: [] as any[] };
       const map = new Map((profiles || []).map((p: any) => [p.id, p]));
 
-      return data.map((p) => ({ ...(p as CommunityPost), author: map.get(p.author_id) || null }));
+      // Which posts this member liked (heart on community posts).
+      const postIds = data.map((p: any) => p.id);
+      const { data: authData } = await supabase.auth.getUser();
+      let liked = new Set<string>();
+      if (authData?.user && postIds.length) {
+        const { data: likeRows } = await supabase
+          .from('community_post_likes')
+          .select('post_id')
+          .eq('user_id', authData.user.id)
+          .in('post_id', postIds);
+        liked = new Set((likeRows || []).map((l: any) => l.post_id));
+      }
+
+      return data.map((p) => ({
+        ...(p as CommunityPost),
+        author: map.get(p.author_id) || null,
+        is_liked_by_user: liked.has(p.id),
+      }));
     },
     staleTime: 10_000,
     refetchInterval: 10_000,
   });
 }
 
+/** Create a community feed post (text, photo, video or photo/video + caption). */
+export function useCreateCommunityPost() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async ({
+      communityId,
+      body,
+      mediaUrl,
+      mediaType,
+    }: {
+      communityId: string;
+      body: string;
+      mediaUrl?: string | null;
+      mediaType?: 'image' | 'video' | null;
+    }) => {
+      const { data: { user } } = await supabase.auth.getUser();
+      if (!user) throw new Error('Not authenticated');
+      const { error } = await supabase.from('community_posts').insert({
+        community_id: communityId,
+        author_id: user.id,
+        body: body.trim(),
+        kind: 'post',
+        media_url: mediaUrl || null,
+        media_type: mediaUrl ? mediaType || 'image' : null,
+      });
+      if (error) throw error;
+    },
+    onSettled: (_r, _e, vars) => {
+      queryClient.invalidateQueries({ queryKey: ['community-posts', vars.communityId] });
+    },
+  });
+}
+
+/** Delete a community post or chat message (author, admins and owner). */
+export function useDeleteCommunityPost() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ postId }: { communityId: string; postId: string }) => {
+      const { error } = await supabase.from('community_posts').delete().eq('id', postId);
+      if (error) throw error;
+    },
+    onSettled: (_r, _e, vars) => {
+      queryClient.invalidateQueries({ queryKey: ['community-posts', vars.communityId] });
+    },
+  });
+}
+
+/** Like / unlike a community post; the DB trigger keeps like_count in sync. */
+export function useToggleCommunityPostLike() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async ({
+      postId,
+      isLiked,
+    }: {
+      communityId: string;
+      postId: string;
+      isLiked: boolean;
+    }) => {
+      const { data: { user } } = await supabase.auth.getUser();
+      if (!user) throw new Error('Not authenticated');
+      if (isLiked) {
+        const { error } = await supabase
+          .from('community_post_likes')
+          .delete()
+          .eq('post_id', postId)
+          .eq('user_id', user.id);
+        if (error) throw error;
+      } else {
+        const { error } = await supabase
+          .from('community_post_likes')
+          .insert({ post_id: postId, user_id: user.id });
+        if (error) throw error;
+      }
+    },
+    onMutate: ({ communityId, postId, isLiked }) => {
+      const key = ['community-posts', communityId];
+      const previous = queryClient.getQueryData(key);
+      queryClient.setQueryData(key, (old: any[] | undefined) =>
+        old?.map((p) =>
+          p.id === postId
+            ? {
+                ...p,
+                is_liked_by_user: !isLiked,
+                like_count: Math.max(0, (p.like_count || 0) + (isLiked ? -1 : 1)),
+              }
+            : p
+        )
+      );
+      return { key, previous };
+    },
+    onError: (_err, _vars, context) => {
+      if (context?.previous !== undefined) queryClient.setQueryData(context.key, context.previous);
+    },
+    onSettled: (_r, _e, vars) => {
+      queryClient.invalidateQueries({ queryKey: ['community-posts', vars.communityId] });
+    },
+  });
+}
+
 export interface CommunityMemberEntry {
   user_id: string;
   role: 'member' | 'moderator' | 'owner';
+  /** Roles as stored; owner is implicit for community.created_by. */
   joined_at: string;
   profile: { id: string; username: string; display_name: string | null; avatar_url: string | null } | null;
 }
@@ -2151,6 +2285,34 @@ export function useRemoveCommunityMember() {
     onSettled: (_r, _e, vars) => {
       queryClient.invalidateQueries({ queryKey: ['community-members', vars.communityId] });
       queryClient.invalidateQueries({ queryKey: ['communities'] });
+    },
+  });
+}
+
+/** Owner promotes a member to admin (moderator) or back to member. */
+export function useUpdateCommunityMemberRole() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async ({
+      communityId,
+      userId,
+      role,
+    }: {
+      communityId: string;
+      userId: string;
+      role: 'member' | 'moderator';
+    }) => {
+      const { data, error } = await supabase
+        .from('community_members')
+        .update({ role })
+        .eq('community_id', communityId)
+        .eq('user_id', userId)
+        .select('user_id');
+      if (error) throw error;
+      if (!data || data.length === 0) throw new Error('Only the community owner can change admin roles');
+    },
+    onSettled: (_r, _e, vars) => {
+      queryClient.invalidateQueries({ queryKey: ['community-members', vars.communityId] });
     },
   });
 }
