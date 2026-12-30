@@ -6,6 +6,7 @@ import {
   useFollowCounts,
   useFollowFlags,
   useFollowState,
+  useMutualConnections,
   useProfileByUsername,
   usePublicPosts,
   useSetFollowFlag,
@@ -41,6 +42,7 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({ username
   const { data: followState } = useFollowState(profile?.id);
   const toggleFollow = useToggleFollow();
   const { data: counts } = useFollowCounts(profile?.id);
+  const { data: mutuals } = useMutualConnections(profile?.id);
   const { data: flags } = useFollowFlags(profile?.id);
   const setFollowFlag = useSetFollowFlag();
   const toggleMute = useToggleMute();
@@ -163,6 +165,40 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({ username
               </div>
 
               {profile.bio && <p className={`px-4 pb-3 text-sm leading-relaxed ${ink}`}>{profile.bio}</p>}
+
+              {!isMe && mutuals && mutuals.total > 0 && (
+                <div
+                  data-mutual-connections={mutuals.total}
+                  className="flex items-center gap-2 px-4 pb-3"
+                >
+                  {mutuals.people.length > 0 && (
+                    <span className="flex shrink-0 -space-x-2">
+                      {mutuals.people.map((person) => (
+                        <span
+                          key={person.id}
+                          className={`inline-flex h-6 w-6 overflow-hidden rounded-full ring-2 ${isDarkMode ? 'ring-[#0D0D0D]' : 'ring-white'}`}
+                        >
+                          {person.avatar_url ? (
+                            <img src={person.avatar_url} alt="" className="h-full w-full object-cover" />
+                          ) : (
+                            <span className={`flex h-full w-full items-center justify-center text-[10px] font-bold ${isDarkMode ? 'bg-white/15 text-white' : 'bg-gray-200 text-gray-700'}`}>
+                              {(person.username || 'S').slice(0, 1).toUpperCase()}
+                            </span>
+                          )}
+                        </span>
+                      ))}
+                    </span>
+                  )}
+                  <span className={`truncate text-[12px] font-medium ${soft}`}>
+                    {mutuals.people.length > 0
+                      ? `Followed by ${mutuals.people
+                          .slice(0, 2)
+                          .map((p) => `@${p.username}`)
+                          .join(', ')}${mutuals.total > 2 ? ` +${mutuals.total - 2} more` : ''}`
+                      : `${mutuals.total} mutual ${mutuals.total === 1 ? 'connection' : 'connections'}`}
+                  </span>
+                </div>
+              )}
 
               {!isMe && profile && (
                 <div className="flex gap-2 px-4 pb-4">

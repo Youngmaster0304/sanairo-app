@@ -62,7 +62,7 @@ export const DesktopRightRail: React.FC = () => {
             </div>
 
             <ul className="flex flex-col gap-3">
-              {suggestions.map(({ profile }) => (
+              {suggestions.map(({ profile, mutualCount }) => (
                 <li key={profile.id} className="flex items-center gap-3">
                   <button
                     type="button"
@@ -76,6 +76,11 @@ export const DesktopRightRail: React.FC = () => {
                     <p className={`truncate text-[12px] ${soft}`}>
                       {profile.display_name || 'New on Sanairo'}
                     </p>
+                    {mutualCount > 0 && (
+                      <p className={`truncate text-[11px] ${soft}`} data-mutual-count={mutualCount}>
+                        {mutualCount} mutual {mutualCount === 1 ? 'connection' : 'connections'}
+                      </p>
+                    )}
                   </div>
                   <button
                     type="button"

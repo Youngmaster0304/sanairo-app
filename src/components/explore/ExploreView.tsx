@@ -261,7 +261,7 @@ export const ExploreView: React.FC = () => {
                   Suggested for you
                 </p>
                 <ul className={`divide-y ${hairline}`} aria-label="Suggested people">
-                  {suggestedPeople.map(({ profile }) => {
+                  {suggestedPeople.map(({ profile, mutualCount }) => {
                     const name = profile.display_name || profile.username;
                     return (
                       <li key={profile.id} className="flex items-center gap-3 py-3">
@@ -275,6 +275,11 @@ export const ExploreView: React.FC = () => {
                           <span className="min-w-0 flex-1">
                             <span className={`block truncate text-sm font-semibold ${ink}`}>{name}</span>
                             <span className={`block truncate text-[13px] ${soft}`}>@{profile.username}</span>
+                            {mutualCount > 0 && (
+                              <span className={`block truncate text-[11.5px] ${soft}`} data-mutual-count={mutualCount}>
+                                {mutualCount} mutual {mutualCount === 1 ? 'connection' : 'connections'}
+                              </span>
+                            )}
                           </span>
                         </button>
                         <button

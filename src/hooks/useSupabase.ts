@@ -11,6 +11,13 @@ import {
   CommunityPostWithAuthor,
 } from '../types';
 import { moderatePost } from '../lib/moderation';
+import {
+  fetchFollowSuggestions,
+  fetchMutualConnections,
+  fetchProfileStats,
+  type MutualConnections,
+  type SuggestedProfile,
+} from '../lib/graphql';
 import { useUIStore } from '../stores/useUIStore';
 import { useAuthStore } from '../stores/useAuthStore';
 
@@ -1354,6 +1361,8 @@ export function useRespondFollowRequest() {
       queryClient.invalidateQueries({ queryKey: ['follow-state'] });
       queryClient.invalidateQueries({ queryKey: ['follow-counts'] });
       queryClient.invalidateQueries({ queryKey: ['follow-list'] });
+      queryClient.invalidateQueries({ queryKey: ['suggested-profiles'] });
+      queryClient.invalidateQueries({ queryKey: ['mutuals'] });
       queryClient.invalidateQueries({ queryKey: ['notifications'] });
       queryClient.invalidateQueries({ queryKey: ['posts'] });
     },
@@ -1371,15 +1380,40 @@ export function useFollowCounts(userId: string | null | undefined) {
   return useQuery({
     queryKey: ['follow-counts', userId],
     enabled: !!userId,
-    queryFn: async (): Promise<{ followers: number; following: number }> => {
-      if (!userId) return { followers: 0, following: 0 };
-      const [{ count: followers }, { count: following }] = await Promise.all([
-        supabase.from('follows').select('*', { count: 'exact', head: true }).eq('following_id', userId),
-        supabase.from('follows').select('*', { count: 'exact', head: true }).eq('follower_id', userId),
-      ]);
-      return { followers: followers || 0, following: following || 0 };
+    queryFn: async (): Promise<{ followers: number; following: number; connections: number }> => {
+      if (!userId) return { followers: 0, following: 0, connections: 0 };
+      // GraphQL (pg_graphql) is the primary read path; REST counts are the fallback.
+      try {
+        return await fetchProfileStats(userId);
+      } catch {
+        const [{ count: followers }, { count: following }] = await Promise.all([
+          supabase.from('follows').select('*', { count: 'exact', head: true }).eq('following_id', userId),
+          supabase.from('follows').select('*', { count: 'exact', head: true }).eq('follower_id', userId),
+        ]);
+        return { followers: followers || 0, following: following || 0, connections: 0 };
+      }
     },
     staleTime: 30_000,
+  });
+}
+
+/**
+ * Mutual connections for a profile, from the GraphQL `connectionCollection` /
+ * `profileStatsCollection` views.
+ */
+export function useMutualConnections(userId: string | null | undefined) {
+  return useQuery({
+    queryKey: ['mutuals', userId],
+    enabled: !!userId,
+    queryFn: async (): Promise<MutualConnections> => {
+      if (!userId) return { total: 0, people: [] };
+      try {
+        return await fetchMutualConnections(userId);
+      } catch {
+        return { total: 0, people: [] };
+      }
+    },
+    staleTime: 60_000,
   });
 }
 
@@ -1573,6 +1607,8 @@ export function useToggleFollow() {
       queryClient.invalidateQueries({ queryKey: ['posts'] });
       queryClient.invalidateQueries({ queryKey: ['follow-counts'] });
       queryClient.invalidateQueries({ queryKey: ['follow-list'] });
+      queryClient.invalidateQueries({ queryKey: ['suggested-profiles'] });
+      queryClient.invalidateQueries({ queryKey: ['mutuals'] });
       queryClient.invalidateQueries({ queryKey: ['creator-stats'] });
     },
   });
@@ -1678,10 +1714,20 @@ export function useToggleRestrict() {
 export function useSuggestedProfiles(limit = 5) {
   return useQuery({
     queryKey: ['suggested-profiles', limit],
-    queryFn: async (): Promise<{ profile: Profile; isFollowing: boolean }[]> => {
+    queryFn: async (): Promise<SuggestedProfile[]> => {
       const { data: { user } } = await supabase.auth.getUser();
       if (!user) return [];
 
+      // Primary: GraphQL second-degree suggestions ranked by mutual count.
+      try {
+        const suggestions = await fetchFollowSuggestions(limit);
+        if (suggestions.length > 0) return suggestions;
+      } catch {
+        // Fall through to the REST "newest members" fallback below.
+      }
+
+      // Fallback for brand-new accounts with no second-degree graph yet:
+      // newest members I do not already follow.
       const [{ data: profiles }, { data: follows }] = await Promise.all([
         supabase
           .from('profiles')
@@ -1696,7 +1742,7 @@ export function useSuggestedProfiles(limit = 5) {
       return (profiles || [])
         .filter((p) => !following.has(p.id) && !p.is_internal)
         .slice(0, limit)
-        .map((profile) => ({ profile: profile as Profile, isFollowing: false }));
+        .map((profile) => ({ profile: profile as Profile, isFollowing: false, mutualCount: 0 }));
     },
     staleTime: 60_000,
   });

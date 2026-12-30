@@ -1,4 +1,4 @@
-# Sanairo — System Design for Millions of Users
+﻿# Sanairo — System Design for Millions of Users
 
 Scope: sanairo-app (React + Capacitor) on Supabase. This document defines the target
 architecture and the *staged* path to it — nothing is built before its stage's trigger.
@@ -175,7 +175,7 @@ feature is wired to the real backend; nothing is deleted, only relocated/rewired
 
 - **Source of truth remains Postgres** (`follows`, `profiles`, `user_blocks`,
   `user_mutes`, `user_restricts`). Nothing in this layer writes to base tables.
-- **GraphQL (pg_graphql 1.6.3, schema `graphql`)**: exposes the existing tables
+- **GraphQL (pg_graphql 1.6.3, schema `graphql`) — wired into the app** (v1.12.0): `src/lib/graphql.ts` posts to `POST /graphql/v1` with the anon apikey plus the signed-in user's JWT. Used for social-graph reads: `useFollowCounts` / `useMutualConnections` / `useSuggestedProfiles` (`profileStatsCollection`, `connectionCollection`, `followSuggestionCollection`) with REST fallbacks; mutations stay on supabase-js REST/RPC. Exposes the existing tables
   plus three read-only, `security_invoker` views (`007_social_graph.sql`) so
   RLS still applies to the querying role:
   - `profileStatsCollection` (`ProfileStats`): `followers_count`,
