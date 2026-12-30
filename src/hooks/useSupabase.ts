@@ -2152,20 +2152,18 @@ export function useCommunityPosts(communityId: string | null) {
   });
 }
 
-/** Create a community feed post (text, photo, video or photo/video + caption/description). */
+/** Create a community feed post (text, photo, video or photo/video + caption). */
 export function useCreateCommunityPost() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async ({
       communityId,
       body,
-      description,
       mediaUrl,
       mediaType,
     }: {
       communityId: string;
       body: string;
-      description?: string | null;
       mediaUrl?: string | null;
       mediaType?: 'image' | 'video' | null;
     }) => {
@@ -2175,7 +2173,6 @@ export function useCreateCommunityPost() {
         community_id: communityId,
         author_id: user.id,
         body: body.trim(),
-        description: description?.trim() || null,
         kind: 'post',
         media_url: mediaUrl || null,
         media_type: mediaUrl ? mediaType || 'image' : null,

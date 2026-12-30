@@ -20,6 +20,9 @@ import {
   ShieldMinus,
   Info,
   Link2,
+  Bell,
+  BellOff,
+  Search,
 } from 'lucide-react';
 import { CommunityPostWithAuthor, CommunityWithMemberCount } from '../../types';
 import { useUIStore } from '../../stores/useUIStore';
@@ -56,6 +59,21 @@ const EMOJIS = [
 type Screen = 'channel' | 'info' | 'members';
 type ChannelTab = 'posts' | 'chat';
 
+/** Instagram-style date separator label for channel feed posts. */
+function feedDateLabel(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  const now = new Date();
+  const startOf = (x: Date) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+  const diffDays = Math.round((startOf(now) - startOf(d)) / 86_400_000);
+  if (diffDays === 0) return 'Today';
+  if (diffDays === 1) return 'Yesterday';
+  if (diffDays > 1 && diffDays < 7) return d.toLocaleDateString(undefined, { weekday: 'long' });
+  return d.toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: d.getFullYear() === now.getFullYear() ? undefined : 'numeric' });
+}
+
+const mutedKey = (communityId: string) => `sanairo.community.muted.${communityId}`;
+
 /**
  * Community channel, laid out like an Instagram group/channel:
  * header with @handle and member count, a Posts feed (photos, videos and
@@ -85,12 +103,31 @@ export const CommunityDetailModal: React.FC<Props> = ({ community, onClose }) =>
   const [tab, setTab] = useState<ChannelTab>('posts');
   const [draft, setDraft] = useState('');
   const [postText, setPostText] = useState('');
-  const [postDescription, setPostDescription] = useState('');
   const [postFile, setPostFile] = useState<File | null>(null);
   const [postPreview, setPostPreview] = useState<string | null>(null);
   const [posting, setPosting] = useState(false);
   const [uploadPct, setUploadPct] = useState<number | null>(null);
   const [emojiOpen, setEmojiOpen] = useState(false);
+  const [memberQuery, setMemberQuery] = useState('');
+  const [muted, setMuted] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem(mutedKey(community.id)) === '1';
+    } catch {
+      return false;
+    }
+  });
+  const toggleMuted = () => {
+    setMuted((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem(mutedKey(community.id), next ? '1' : '0');
+      } catch {
+        // Private mode / storage disabled: keep the in-memory toggle.
+      }
+      showToast(next ? 'Notifications muted for this community' : 'Notifications unmuted');
+      return next;
+    });
+  };
   const inputRef = useRef<HTMLInputElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
@@ -186,8 +223,7 @@ export const CommunityDetailModal: React.FC<Props> = ({ community, onClose }) =>
 
   const submitPost = async () => {
     const text = postText.trim();
-    const description = postDescription.trim();
-    if (posting || (!text && !postFile && !description)) return;
+    if (posting || (!text && !postFile)) return;
     if (!me) return;
     setPosting(true);
     setUploadPct(postFile ? 0 : null);
@@ -201,12 +237,10 @@ export const CommunityDetailModal: React.FC<Props> = ({ community, onClose }) =>
       await createPost.mutateAsync({
         communityId: community.id,
         body: text,
-        description: description || null,
         mediaUrl,
         mediaType,
       });
       setPostText('');
-      setPostDescription('');
       setPostFile(null);
       setTab('posts');
       feedRef.current?.scrollTo({ top: 0 });
@@ -255,11 +289,12 @@ export const CommunityDetailModal: React.FC<Props> = ({ community, onClose }) =>
     const liked = !!p.is_liked_by_user;
     const likeCount = p.like_count || 0;
     return (
-      <article key={p.id} data-community-post-id={p.id} className={`border-b px-3 py-3 ${hairline}`}>
-        <div className="flex items-center gap-2.5">
-          <Avatar src={p.author?.avatar_url || null} alt={username || name} size="sm" />
+      <article key={p.id} data-community-post-id={p.id} className={`border-b pb-3 ${hairline}`}>
+        {/* Post header: author avatar, @username + Admin badge, time, delete */}
+        <div className="flex items-center gap-2.5 px-3 pb-2 pt-3">
+          <Avatar src={p.author?.avatar_url || null} alt={username || name} size="md" />
           <div className="min-w-0 flex-1">
-            <p className={`flex items-center gap-1.5 truncate text-[13.5px] font-semibold ${ink}`}>
+            <p className={`flex items-center gap-1.5 truncate text-[13.5px] font-semibold leading-tight ${ink}`}>
               <span className="truncate">{username || name}</span>
               {isAdminAuthor && (
                 <span className="inline-flex shrink-0 items-center gap-0.5 rounded-full bg-[#0095F6]/15 px-1.5 py-0.5 text-[10px] font-bold text-[#0095F6]">
@@ -267,7 +302,7 @@ export const CommunityDetailModal: React.FC<Props> = ({ community, onClose }) =>
                 </span>
               )}
             </p>
-            <p className={`text-[11px] ${soft}`}>{timeAgo(p.created_at)}</p>
+            <p className={`mt-0.5 text-[11px] leading-tight ${soft}`}>{timeAgo(p.created_at)}</p>
           </div>
           {canDelete && (
             <button
@@ -281,13 +316,14 @@ export const CommunityDetailModal: React.FC<Props> = ({ community, onClose }) =>
           )}
         </div>
 
+        {/* Edge-to-edge media like an Instagram feed post */}
         {p.media_url && p.media_type === 'video' && (
           <video
             src={p.media_url}
             controls
             playsInline
             preload="metadata"
-            className="mt-2.5 max-h-[440px] w-full rounded-xl bg-black object-contain"
+            className="max-h-[520px] w-full bg-black object-contain"
           />
         )}
         {p.media_url && p.media_type !== 'video' && (
@@ -295,26 +331,18 @@ export const CommunityDetailModal: React.FC<Props> = ({ community, onClose }) =>
             src={p.media_url}
             alt={p.body ? p.body.slice(0, 80) : 'Community post'}
             loading="lazy"
-            className="mt-2.5 max-h-[480px] w-full rounded-xl bg-black object-contain"
+            className="max-h-[560px] w-full bg-black object-contain"
           />
         )}
+
         {p.body && (
-          <p className={`mt-2 whitespace-pre-wrap break-words text-[13.5px] leading-relaxed ${ink}`}>{p.body}</p>
-        )}
-        {p.description && (
-          <section
-            aria-label="Description"
-            data-community-post-description="true"
-            className={`mt-2 rounded-xl border px-3 py-2 ${isDarkMode ? 'border-white/10 bg-white/[0.04]' : 'border-gray-200 bg-gray-50'}`}
-          >
-            <p className={`text-[10px] font-bold uppercase tracking-wider ${soft}`}>Description</p>
-            <p className={`mt-0.5 whitespace-pre-wrap break-words text-[13px] leading-relaxed ${ink}`}>
-              {p.description}
-            </p>
-          </section>
+          <p className={`px-3 pt-2.5 whitespace-pre-wrap break-words text-[13.5px] leading-relaxed ${ink}`}>
+            <span className={`mr-1.5 font-semibold ${ink}`}>{username || name}</span>
+            {p.body}
+          </p>
         )}
 
-        <div className="mt-2 flex items-center gap-3">
+        <div className="flex items-center justify-between gap-2 px-3 pt-2">
           <button
             type="button"
             aria-label={liked ? 'Unlike community post' : 'Like community post'}
@@ -322,34 +350,63 @@ export const CommunityDetailModal: React.FC<Props> = ({ community, onClose }) =>
             onClick={() =>
               togglePostLike.mutate({ communityId: community.id, postId: p.id, isLiked: liked })
             }
-            className={`inline-flex items-center gap-1.5 rounded-full px-1.5 py-1 text-[12.5px] font-semibold transition-transform active:scale-95 ${
-              liked ? 'text-[#FF3040]' : soft
+            className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[12px] font-semibold transition-all active:scale-95 ${
+              liked
+                ? 'border-[#FF3040]/40 bg-[#FF3040]/10 text-[#FF3040]'
+                : isDarkMode
+                  ? 'border-white/10 bg-white/[0.04] text-[#B9B9B9] hover:bg-white/10'
+                  : 'border-black/10 bg-gray-50 text-gray-600 hover:bg-gray-100'
             }`}
           >
-            <Heart className={`h-[18px] w-[18px] ${liked ? 'fill-[#FF3040] text-[#FF3040]' : ''}`} />
-            {likeCount}
+            <Heart className={`h-[16px] w-[16px] ${liked ? 'fill-[#FF3040] text-[#FF3040]' : ''}`} />
+            {likeCount > 0 ? `${likeCount} ${likeCount === 1 ? 'reaction' : 'reactions'}` : 'React'}
           </button>
+          <span className={`text-[11px] ${soft}`}>
+            Sent to {community.member_count} {community.member_count === 1 ? 'member' : 'members'}
+          </span>
         </div>
       </article>
     );
   };
 
+  // Date separators + posts, newest first (Instagram channel rhythm).
+  const renderedFeed = (() => {
+    const nodes: React.ReactNode[] = [];
+    let lastLabel = '';
+    feedPosts.forEach((p) => {
+      const label = feedDateLabel(p.created_at);
+      if (label && label !== lastLabel) {
+        nodes.push(
+          <p
+            key={`sep-${p.id}`}
+            className={`px-3 pb-0.5 pt-4 text-center text-[11px] font-semibold uppercase tracking-wide ${soft}`}
+          >
+            {label}
+          </p>
+        );
+        lastLabel = label;
+      }
+      nodes.push(renderPost(p));
+    });
+    return nodes;
+  })();
+
   return createPortal(
     <>
       <div className="fixed inset-0 z-[75] flex items-end justify-center bg-black/70 md:items-center md:p-6">
         <div
-          className={`relative flex h-[92dvh] w-full max-w-[560px] flex-col overflow-hidden rounded-t-3xl md:h-[min(90dvh,860px)] md:rounded-3xl ${panel}`}
+          className={`relative flex h-[100dvh] w-full max-w-[560px] flex-col overflow-hidden md:h-[min(92dvh,880px)] md:rounded-3xl ${panel}`}
         >
-          {/* Header: back/close, community avatar + name + @handle, info */}
-          <div className={`flex shrink-0 items-center gap-1.5 border-b px-2.5 py-2 ${hairline}`}>
+          {/* Instagram-style header: back arrow, channel avatar, name + @handle · members, bell, info */}
+          <div className={`flex shrink-0 items-center gap-1 border-b px-2 py-2 ${hairline}`}>
             {screen === 'channel' ? (
               <button
                 type="button"
                 onClick={onClose}
                 aria-label="Close community"
-                className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full ${ink}`}
+                className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-full transition-colors ${ink} ${isDarkMode ? 'hover:bg-white/10' : 'hover:bg-gray-100'}`}
               >
-                <X className="h-5 w-5" />
+                <ArrowLeft className="h-[22px] w-[22px]" />
               </button>
             ) : (
               <button
@@ -368,14 +425,14 @@ export const CommunityDetailModal: React.FC<Props> = ({ community, onClose }) =>
               aria-label="Open community info"
             >
               <span
-                className={`flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-full ${
-                  isDarkMode ? 'bg-white/10' : 'bg-gray-100'
+                className={`flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-full ring-1 ${
+                  isDarkMode ? 'bg-white/10 ring-white/15' : 'bg-gray-100 ring-black/10'
                 }`}
               >
                 {community.cover_url ? (
                   <img src={community.cover_url} alt="" className="h-full w-full object-cover" />
                 ) : (
-                  <span className="text-xs font-bold text-[#0095F6]">{initial}</span>
+                  <span className="text-[13px] font-bold text-[#0095F6]">{initial}</span>
                 )}
               </span>
               <span className="min-w-0 flex-1">
@@ -387,9 +444,18 @@ export const CommunityDetailModal: React.FC<Props> = ({ community, onClose }) =>
             </button>
             <button
               type="button"
+              onClick={toggleMuted}
+              aria-label={muted ? 'Unmute community' : 'Mute community'}
+              aria-pressed={muted}
+              className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-full transition-colors ${ink} ${isDarkMode ? 'hover:bg-white/10' : 'hover:bg-gray-100'}`}
+            >
+              {muted ? <BellOff className="h-5 w-5" /> : <Bell className="h-5 w-5" />}
+            </button>
+            <button
+              type="button"
               onClick={() => setScreen('info')}
               aria-label="Community info"
-              className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full ${soft}`}
+              className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-full transition-colors ${ink} ${isDarkMode ? 'hover:bg-white/10' : 'hover:bg-gray-100'}`}
             >
               <Info className="h-5 w-5" />
             </button>
@@ -473,7 +539,7 @@ export const CommunityDetailModal: React.FC<Props> = ({ community, onClose }) =>
                         </p>
                       </div>
                     ) : (
-                      feedPosts.map(renderPost)
+                      renderedFeed
                     )}
                   </div>
 
@@ -505,15 +571,6 @@ export const CommunityDetailModal: React.FC<Props> = ({ community, onClose }) =>
                         </button>
                       </div>
                     )}
-                    <input
-                      value={postDescription}
-                      onChange={(e) => setPostDescription(e.target.value)}
-                      placeholder="Add a description… (optional)"
-                      maxLength={2000}
-                      disabled={posting}
-                      aria-label="Post description"
-                      className={`mb-2 w-full rounded-full border-none px-4 py-2 text-[12.5px] outline-none focus:ring-2 focus:ring-[#0095F6] ${field}`}
-                    />
                     <div className="flex items-center gap-2">
                       <input
                         ref={fileRef}
@@ -552,7 +609,7 @@ export const CommunityDetailModal: React.FC<Props> = ({ community, onClose }) =>
                       <button
                         type="button"
                         onClick={() => void submitPost()}
-                        disabled={posting || (!postText.trim() && !postDescription.trim() && !postFile)}
+                        disabled={posting || (!postText.trim() && !postFile)}
                         aria-label="Create community post"
                         className="shrink-0 rounded-full bg-[#0095F6] px-4 py-2 text-[12.5px] font-bold text-white transition-colors hover:bg-[#0084DA] disabled:opacity-40"
                       >
@@ -734,6 +791,24 @@ export const CommunityDetailModal: React.FC<Props> = ({ community, onClose }) =>
 
                 <button
                   type="button"
+                  onClick={toggleMuted}
+                  aria-label={muted ? 'Unmute notifications' : 'Mute notifications'}
+                  aria-pressed={muted}
+                  className={`flex w-full items-center gap-3 px-4 py-3 text-left transition-colors ${isDarkMode ? 'hover:bg-white/5' : 'hover:bg-gray-50'} border-b ${hairline}`}
+                >
+                  {muted ? <BellOff className={`h-5 w-5 shrink-0 ${ink}`} /> : <Bell className={`h-5 w-5 shrink-0 ${ink}`} />}
+                  <span className="min-w-0 flex-1">
+                    <span className={`block text-[13.5px] font-semibold ${ink}`}>
+                      {muted ? 'Unmute notifications' : 'Mute notifications'}
+                    </span>
+                    <span className={`block truncate text-[11.5px] ${soft}`}>
+                      {muted ? 'You will not get alerts from this community' : 'Turn off alerts from this community'}
+                    </span>
+                  </span>
+                </button>
+
+                <button
+                  type="button"
                   onClick={() => setScreen('members')}
                   aria-label="People in this community"
                   className={`flex w-full items-center gap-3 px-4 py-3 text-left transition-colors ${isDarkMode ? 'hover:bg-white/5' : 'hover:bg-gray-50'} border-b ${hairline}`}
@@ -817,11 +892,36 @@ export const CommunityDetailModal: React.FC<Props> = ({ community, onClose }) =>
                 </p>
               )}
               <div className="flex-1 overflow-y-auto px-4 py-2">
-                {members.length === 0 ? (
-                  <p className={`py-8 text-center text-xs ${soft}`}>No members yet.</p>
-                ) : (
+                {members.length > 0 && (
+                  <div className={`mb-2 flex items-center gap-2 rounded-full px-3 py-2 ${field}`}>
+                    <Search className="h-4 w-4 shrink-0 opacity-60" />
+                    <input
+                      value={memberQuery}
+                      onChange={(e) => setMemberQuery(e.target.value)}
+                      placeholder="Search members"
+                      aria-label="Search members"
+                      className="min-w-0 flex-1 border-none bg-transparent text-[13px] outline-none"
+                    />
+                  </div>
+                )}
+                {(() => {
+                  const q = memberQuery.trim().toLowerCase();
+                  const visible = q
+                    ? members.filter((m) =>
+                        `${m.profile?.display_name || ''} ${m.profile?.username || ''}`
+                          .toLowerCase()
+                          .includes(q)
+                      )
+                    : members;
+                  if (members.length === 0) {
+                    return <p className={`py-8 text-center text-xs ${soft}`}>No members yet.</p>;
+                  }
+                  if (visible.length === 0) {
+                    return <p className={`py-8 text-center text-xs ${soft}`}>No members match “{memberQuery.trim()}”.</p>;
+                  }
+                  return (
                   <ul className="flex flex-col gap-1">
-                    {members.map((m) => {
+                    {visible.map((m) => {
                       const name = m.profile?.display_name || m.profile?.username || 'Member';
                       const username = m.profile?.username || '';
                       const isGroupOwner = m.role === 'owner' || m.user_id === community.created_by;
@@ -926,7 +1026,8 @@ export const CommunityDetailModal: React.FC<Props> = ({ community, onClose }) =>
                       );
                     })}
                   </ul>
-                )}
+                  );
+                })()}
               </div>
             </div>
           )}
