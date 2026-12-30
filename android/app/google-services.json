@@ -1,0 +1,39 @@
+{
+  "project_info": {
+    "project_number": "531380890083",
+    "project_id": "sanario",
+    "storage_bucket": "sanario.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:531380890083:android:1d21c9d0410ddf020f18d6",
+        "android_client_info": {
+          "package_name": "com.sanairo.app"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "531380890083-mpq8mnal9tstfo36gj5afgfs1fu4bmkk.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBzy2-f6_mDmSKpTbofheOzHT0XPnekiT0"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "531380890083-mpq8mnal9tstfo36gj5afgfs1fu4bmkk.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

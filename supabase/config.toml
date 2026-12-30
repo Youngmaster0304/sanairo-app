@@ -1,4 +1,4 @@
-# ============================================================================
+﻿# ============================================================================
 # Sanairo — Supabase Configuration
 # ============================================================================
 
@@ -109,3 +109,6 @@ verify_jwt = false
 # NEO4J_DATABASE, GRAPH_SYNC_SECRET). Returns 501 until secrets are set.
 [functions.graph-sync]
 verify_jwt = true
+
+[functions.push-dispatch]
+verify_jwt = false

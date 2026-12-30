@@ -5,15 +5,18 @@
  * uses the Web Share API when the browser has it, and as a last resort the
  * link is copied to the clipboard so the action never silently does nothing.
  *
- * The link itself must always point at the public web app. Inside the Android
- * WebView `location.origin` is `https://localhost`, so deriving the link from
- * the current window produced URLs that were dead for every recipient — the
- * share sheet opened, the message sent, and the link did nothing.
+ * Like Instagram, shared links always carry the product's own domain
+ * (https://sanairo.com/app/...). On Android that host is a verified App Link
+ * (assetlinks.json at the domain root + the autoVerify intent filter in
+ * AndroidManifest.xml), so tapping a shared link opens the post/profile
+ * directly inside Sanairo instead of a browser, GitHub Pages or a store page.
+ * Inside the Android WebView `location.origin` is `https://localhost`, so the
+ * link is built from the configured public URL, never from the window.
  */
 import { Capacitor } from '@capacitor/core';
 
-/** Public web build. Overridable at build time with VITE_PUBLIC_APP_URL. */
-const FALLBACK_PUBLIC_URL = 'https://youngmaster0304.github.io/sanairo';
+/** Public web app (sanairo.com/app). Overridable at build time with VITE_PUBLIC_APP_URL. */
+const FALLBACK_PUBLIC_URL = 'https://sanairo.com/app';
 
 export interface ShareablePost {
   id: string;
@@ -23,19 +26,18 @@ export interface ShareablePost {
 
 function publicAppUrl(): string {
   const configured = (import.meta.env.VITE_PUBLIC_APP_URL as string | undefined)?.trim();
-  const base = (configured || FALLBACK_PUBLIC_URL).replace(/\/+$/, '');
+  if (configured) return configured.replace(/\/+$/, '');
 
-  // Web builds should share their own origin, so a self-hosted deployment
-  // keeps working without configuration.
-  if (typeof window !== 'undefined' && !Capacitor.isNativePlatform()) {
-    const { protocol, origin, pathname } = window.location;
+  // No configured URL (e.g. a local dev build): share the origin the app is
+  // actually served from, falling back to the canonical domain on localhost.
+  if (typeof window !== 'undefined' && /^https?:$/.test(window.location.protocol)) {
     const local = /^(localhost|127\.0\.0\.1|\[::1\])$/.test(window.location.hostname);
-    if (/^https?:$/.test(protocol) && !local) {
-      const dir = pathname.replace(/[^/]*$/, '').replace(/\/+$/, '');
-      return `${origin}${dir}`;
+    if (!local) {
+      const dir = window.location.pathname.replace(/[^/]*$/, '').replace(/\/+$/, '');
+      return `${window.location.origin}${dir}`;
     }
   }
-  return base;
+  return FALLBACK_PUBLIC_URL;
 }
 
 export function postWebLink(postId: string): string {

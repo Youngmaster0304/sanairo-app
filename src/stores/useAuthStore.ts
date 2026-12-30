@@ -3,6 +3,7 @@ import { AuthError, Session } from '@supabase/supabase-js';
 import { Capacitor } from '@capacitor/core';
 import { supabase } from '../lib/supabase';
 import { isProviderEnabled } from '../lib/providers';
+import { unregisterPushNotifications } from '../lib/push';
 import { Profile } from '../../lib/types';
 
 // ============================================================================
@@ -315,7 +316,7 @@ export const useAuthStore = create<AuthStore>((set, get) => ({
       // On Android the email link opens in the browser, so it must return to
       // the public web app (https://localhost is dead outside the WebView).
       const publicUrl = (import.meta.env.VITE_PUBLIC_APP_URL as string | undefined)?.trim()
-        || 'https://youngmaster0304.github.io/sanairo';
+        || 'https://sanairo.com/app';
       const redirectTo = Capacitor.isNativePlatform()
         ? `${publicUrl.replace(/\/+$/, '')}/`
         : `${window.location.origin}${baseUrl}`;
@@ -357,6 +358,8 @@ export const useAuthStore = create<AuthStore>((set, get) => ({
   finishPasswordRecovery: () => set({ isPasswordRecovery: false, error: null }),
 
   signOut: async () => {
+    // Stop pushes to this phone for the account that is leaving.
+    await unregisterPushNotifications();
     await supabase.auth.signOut();
     set({ user: null, isAuthenticated: false });
   },

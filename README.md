@@ -258,9 +258,11 @@ Tables: `profiles`, `posts`, `comments`, `likes`, `follows`, `feed_cache`, `focu
 | Piece | Where |
 |---|---|
 | Database + Auth + Storage | Supabase project `kmytntswmrctsxqwlscx` (ap-southeast-1) |
-| Edge Functions | 7 functions, same project (`feed-rank`, `habit-engine`, `cloudinary-sign`, `r2-upload-url`, `moderate-post`, `notify-dispatch`, `subscription-webhook`) |
-| Web app | GitHub Pages — **https://youngmaster0304.github.io/sanairo/** (built from `gh-pages` branch, `--base=/sanairo/`) |
-| Android APK | `npm run android:sync:prod` → `android/app/build/outputs/apk/debug/app-debug.apk` |
+| Edge Functions | 9 functions, same project (`feed-rank`, `habit-engine`, `cloudinary-sign`, `r2-upload-url`, `moderate-post`, `notify-dispatch`, `subscription-webhook`, `graph-sync`, `push-dispatch`) |
+| Web app | **https://sanairo.com/app/** (primary; Vercel build via `npm run build:webapp` → `dist-webapp/`, `vercel.json` rewrites, base `/app/`). Mirror: GitHub Pages `https://youngmaster0304.github.io/sanairo/` (built from `gh-pages` branch, `--base=/sanairo/`) |
+| Shared links / App Links | `https://sanairo.com/app/?post=…` / `?u=…` / `?community=…`; verified Android App Link requires `https://sanairo.com/.well-known/assetlinks.json` (copy of `public/.well-known/assetlinks.json`) at the domain root |
+| Push notifications | FCM HTTP v1: `device_tokens` + `on_notification_push` trigger (`021_device_tokens_push.sql`) → `push-dispatch` Edge Function. Needs secrets `FIREBASE_SERVICE_ACCOUNT` and `PUSH_DISPATCH_SECRET` (same value in Vault as `push_dispatch_key`) |
+| Android release | `npm run android:sync:prod` → `cd android && gradlew.bat bundleRelease assembleRelease`; signed with `android/keystore.properties` (gitignored; keystore lives in `C:\Users\Abhinav\.secrets\sanairo-android\`) |
 
 Redeploy the web app:
 

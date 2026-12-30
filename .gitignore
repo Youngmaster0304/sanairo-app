@@ -1,8 +1,9 @@
-# Dependencies
+﻿# Dependencies
 node_modules/
 
 # Vite build output
 dist/
+dist-webapp/
 
 # Local secrets — never commit
 supabase/.env
@@ -23,3 +24,6 @@ android/local.properties
 Thumbs.db
 Desktop.ini
 .DS_Store
+
+# Android release signing config (points at the keystore outside the repo)
+android/keystore.properties

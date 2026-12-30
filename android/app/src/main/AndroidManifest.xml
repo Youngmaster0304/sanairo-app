@@ -47,14 +47,21 @@
                 <data android:scheme="com.sanairo.app" />
             </intent-filter>
 
-            <!-- Verified App Link: https links delegate to the app once
-                 assetlinks.json is served at the DOMAIN ROOT /.well-known/
-                 (custom domain on Pages). Until then this simply does not
-                 verify and links fall back to the browser + in-app banner. -->
+            <!-- Verified App Links. Shared posts / profiles / community invites
+                 carry https://sanairo.com/app/... so tapping one opens the
+                 content directly inside Sanairo (Instagram-style), not a
+                 browser. Requires assetlinks.json at the DOMAIN ROOT
+                 https://sanairo.com/.well-known/assetlinks.json listing the
+                 certificate SHA-256 of the installed APK (upload key for
+                 sideloaded builds, Play App Signing key for Play builds).
+                 The old GitHub Pages host stays declared so links shared by
+                 older versions keep opening in the app when verified there. -->
             <intent-filter android:autoVerify="true">
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" android:host="sanairo.com" android:pathPrefix="/app" />
+                <data android:scheme="https" android:host="www.sanairo.com" android:pathPrefix="/app" />
                 <data android:scheme="https" android:host="youngmaster0304.github.io" android:pathPrefix="/sanairo/" />
             </intent-filter>
 

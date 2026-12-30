@@ -323,6 +323,20 @@ export const App: React.FC = () => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [setSharedPostId, setActiveTab]);
 
+  // Native push (FCM): ask for permission, register the device once the user
+  // is signed in, and save the token against their account. Tapping a push
+  // opens the post / chat / community / profile inside the app.
+  useEffect(() => {
+    if (!isAuthenticated || !Capacitor.isNativePlatform()) return;
+    let cancelled = false;
+    import('./lib/push').then(({ initPushNotifications }) => {
+      if (!cancelled) void initPushNotifications();
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [isAuthenticated]);
+
   // Hardware back (Android): close the topmost overlay instead of leaving
   // the app — story viewer, sheets, dashboard, then app-level modals, then
   // fall back to the Feed tab before exiting.
