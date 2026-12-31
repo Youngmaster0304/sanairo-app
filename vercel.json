@@ -11,6 +11,7 @@
     { "source": "/app/icon-192.png", "destination": "/icon-192.png" },
     { "source": "/app/icon-512.png", "destination": "/icon-512.png" },
     { "source": "/app", "destination": "/index.html" },
+    { "source": "/app/", "destination": "/index.html" },
     { "source": "/app/:path*", "destination": "/index.html" }
   ],
   "headers": [
