@@ -22,7 +22,7 @@ WHAT YOU CAN DO
 • Messages — talk one-to-one or in groups, send photos and voice notes, and share posts.
 • Music on reels — add a trending track from the music picker to your reel.
 • Profiles — a clean profile with your posts, reels, followers, following and mutual connections. Private accounts let you approve who follows you.
-• Safety controls — report posts, comments and accounts; mute, restrict or block people; and delete your account at any time from Profile → menu → Delete account.
+• Safety controls — report posts, block or restrict people, hide content, and delete your account at any time from Profile → menu → Delete account.
 
 WHY SANAIRO IS DIFFERENT
 
@@ -81,7 +81,7 @@ Data collected and shared — all encrypted in transit:
 - Data **not** collected: location, financial info, health, contacts, calendar, web browsing history, app interactions analytics.
 - **Data deletion**: users can delete their account in-app (Profile → menu → Delete account → Delete permanently), which erases profile, posts, messages, stories, comments, follows, community memberships and push tokens from live systems; backups and CDN caches purge within 90 days. Public deletion page: https://sanairo.com/account-deletion
 - **Consent / acceptance**: sign-up and login require ticking "I agree to Sanairo's Terms of Service and Privacy Policy"; both documents are linked on the auth screen and in Profile → menu, and are reachable without an account.
-- **UGC controls**: in-app reporting for posts, comments, messages and accounts; block/mute/restrict; private accounts; automated content-safety checks on media and captions; terms prohibit objectionable content (CSAM, sexual content, hate, harassment, violence, illegal activity, spam, impersonation).
+- **UGC controls**: in-app reporting for posts (the ⋯ menu → Report, with a reason); block, restrict and hide-post controls; community owners/admins can delete posts and messages and remove or block members; private accounts with follow-request approval; automated content-safety checks on media and captions; terms prohibit objectionable content (CSAM, sexual content, hate, harassment, violence, illegal activity, spam, impersonation).
 - **Security practices**: data encrypted in transit (HTTPS). No independent security review.
 
 ## Content rating questionnaire
@@ -107,11 +107,22 @@ Data collected and shared — all encrypted in transit:
 - Health: No
 - News app: No
 
-## Graphics (in `playstore-assets/`)
+## Graphics (in `playstore-assets/v2/`)
 
-- `icon-512.png` — 512×512 PNG (copy from `public/icon-512.png`)
-- `feature-graphic.png` — 1024×500 (regenerated 30 Dec 2026 from current app screenshots)
-- `01-feed.png` … `06-communities.png` — 1080×1920 phone screenshots (fresh, v1.13.0, demo account)
+Regenerated 2 Jan 2027 as designed store graphics (dark navy + brand blue `#0095F6`, Plus Jakarta Sans, real demo-account screenshots in phone mockups). The older raw screenshots at the root of `playstore-assets/` are kept for reference only.
+
+- `icon-512.png` — 512×512 PNG, 32-bit full-bleed (no transparency): white Sanairo mark on a deep navy radial glow with fine grid and blue baseline accent. Matches the in-app mark.
+- `feature-graphic.png` — 1024×500 PNG: brand mark + "Social, not addictive." + "No ads / Free to use" pills on the left; two phone mockups (Feed, Reels) with glowing glass orbs and blue/violet ribbons on the right.
+- `phone/01-feed.png` … `phone/06-communities.png` — six 1080×1920 PNG marketing screenshots (9:16), each with a headline, one-line subhead, floating feature chips and the real app screen in a phone frame:
+  - `01-feed.png` — "Your feed, without the doomscroll."
+  - `02-reels.png` — "Short videos. Real music."
+  - `03-explore.png` — "Find people worth following."
+  - `04-create.png` — "Post photos, videos & reels."
+  - `05-profile.png` — "Your space, your rules."
+  - `06-communities.png` — "Groups built around interests."
+- `tablet/01-feed.png`, `tablet/02-reels.png`, `tablet/06-communities.png` — 1600×2560 PNG (9:16) tablet layouts of the same three screens; valid for both the 7-inch and 10-inch tablet slots (optional for phone-only listing).
+
+Play Console upload order: upload `v2/icon-512.png`, `v2/feature-graphic.png`, and the six `v2/phone/*.png` in numbered order; tablet screenshots are optional.
 
 ## Release flow (personal Play Console account)
 
