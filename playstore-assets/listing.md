@@ -1,7 +1,8 @@
-# Sanairo — Google Play listing pack (v1.13.1, versionCode 59)
+# Sanairo — Google Play listing pack (v1.13.2, versionCode 60)
 
 Copy/paste sheet for Play Console. Everything here matches the build in
-`Sanairo-Play-1.13.1.aab` (and the same 1.13.1 code on `https://sanairo.com/app`).
+`Sanairo-Play-1.13.2.aab` (and the same 1.13.2 code on `https://sanairo.com/app`).
+Release 1.13.2 enables R8 full mode (`minifyEnabled true`, `shrinkResources true`, `proguard-android-optimize.txt`) so the Play Console DEX optimization scores improve (AAB 8.11 MB -> 4.98 MB, APK 9.11 MB -> 4.02 MB).
 
 ## Store listing
 
@@ -114,7 +115,7 @@ Data collected and shared — all encrypted in transit:
 
 ## Release flow (personal Play Console account)
 
-1. Create the app (above), upload `Sanairo-Play-1.13.1.aab` (versionCode 59) to **Closed testing → Alpha**.
+1. Create the app (above), upload `Sanairo-Play-1.13.2.aab` (versionCode 60) to **Closed testing → Alpha**.
 2. Add at least **12 testers** (emails or a Google Group). Testers accept the opt-in link, install from Play, and keep the app installed for **14 continuous days** (calendar days; spots do not have to be active users, but all 12 must be opted in — keep a couple of spares in case someone opts out).
 3. While testing runs, complete store listing, data safety, content rating and target audience; fix anything testers find.
 4. After 14 days with ≥12 testers, apply for **Production access** (Play Console → Dashboard → Apply). Google reviews the application (usually a few days).

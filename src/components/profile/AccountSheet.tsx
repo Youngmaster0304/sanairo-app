@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+﻿import React, { useEffect, useState } from 'react';
 import { ShieldCheck, FileText, Trash2, LogOut, ChevronLeft, ExternalLink } from 'lucide-react';
 import { BottomSheetModal } from '../ui/BottomSheetModal';
 import { useUIStore } from '../../stores/useUIStore';
@@ -24,7 +24,7 @@ export const AccountSheet: React.FC<AccountSheetProps> = ({ open, onClose }) => 
   const { isDarkMode, showToast } = useUIStore();
   const signOut = useAuthStore((s) => s.signOut);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
-  const [appVersion, setAppVersion] = useState('1.13.1');
+  const [appVersion, setAppVersion] = useState('1.13.2');
 
   useEffect(() => {
     if (!Capacitor.isNativePlatform()) return;
