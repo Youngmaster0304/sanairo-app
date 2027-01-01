@@ -1,10 +1,11 @@
 import React, { useEffect, useState } from 'react';
-import { ShieldCheck, Trash2, LogOut, ChevronLeft, ExternalLink } from 'lucide-react';
+import { ShieldCheck, FileText, Trash2, LogOut, ChevronLeft, ExternalLink } from 'lucide-react';
 import { BottomSheetModal } from '../ui/BottomSheetModal';
 import { useUIStore } from '../../stores/useUIStore';
 import { useAuthStore } from '../../stores/useAuthStore';
 import { supabase } from '../../lib/supabase';
 import { Capacitor } from '@capacitor/core';
+import { PRIVACY_URL, TERMS_URL, openLegalUrl } from '../../lib/legal';
 
 /**
  * Profile menu: privacy policy, log out, and account deletion.
@@ -19,13 +20,11 @@ interface AccountSheetProps {
   onClose: () => void;
 }
 
-const FALLBACK_PUBLIC_URL = 'https://sanairo.com/app';
-
 export const AccountSheet: React.FC<AccountSheetProps> = ({ open, onClose }) => {
   const { isDarkMode, showToast } = useUIStore();
   const signOut = useAuthStore((s) => s.signOut);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
-  const [appVersion, setAppVersion] = useState('1.13.0');
+  const [appVersion, setAppVersion] = useState('1.13.1');
 
   useEffect(() => {
     if (!Capacitor.isNativePlatform()) return;
@@ -44,18 +43,11 @@ export const AccountSheet: React.FC<AccountSheetProps> = ({ open, onClose }) => 
     onClose();
   };
 
-  const openPrivacy = async () => {
-    const base = ((import.meta.env.VITE_PUBLIC_APP_URL as string | undefined) || FALLBACK_PUBLIC_URL).replace(/\/$/, '');
-    const url = `${base}/privacy.html`;
+  const openLegal = async (url: string, label: string) => {
     try {
-      if (Capacitor.isNativePlatform()) {
-        const { Browser } = await import('@capacitor/browser');
-        await Browser.open({ url });
-      } else {
-        window.open(url, '_blank', 'noopener');
-      }
+      await openLegalUrl(url);
     } catch {
-      showToast('Could not open the privacy policy');
+      showToast(`Could not open the ${label}`);
     }
   };
 
@@ -80,13 +72,19 @@ export const AccountSheet: React.FC<AccountSheetProps> = ({ open, onClose }) => 
     <BottomSheetModal isOpen={open} onClose={close} title={confirmingDelete ? undefined : 'Account'}>
       {!confirmingDelete ? (
         <div className="flex flex-col">
-          <button type="button" onClick={openPrivacy} className={`${rowCls} ${ink}`}>
+          <button type="button" onClick={() => void openLegal(PRIVACY_URL, 'privacy policy')} className={`${rowCls} ${ink}`}>
             <ShieldCheck className="h-5 w-5 shrink-0" />
             <span className="flex-1">Privacy Policy</span>
             <ExternalLink className={`h-4 w-4 ${soft}`} />
           </button>
+          <button type="button" onClick={() => void openLegal(TERMS_URL, 'terms of service')} className={`${rowCls} ${ink}`}>
+            <FileText className="h-5 w-5 shrink-0" />
+            <span className="flex-1">Terms of Service</span>
+            <ExternalLink className={`h-4 w-4 ${soft}`} />
+          </button>
           <button
             type="button"
+            aria-label="Log out"
             onClick={async () => { close(); await signOut(); }}
             className={`${rowCls} ${ink}`}
           >

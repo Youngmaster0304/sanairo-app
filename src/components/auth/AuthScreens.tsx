@@ -21,6 +21,7 @@ import {
   USERNAME_MAX,
 } from '../../lib/username';
 import { isUsernameAvailable } from '../../hooks/useSupabase';
+import { PRIVACY_URL, TERMS_URL, openLegalUrl } from '../../lib/legal';
 
 /** Clean, flat first impression: wordmark, one quiet line, one card. */
 const AuthFrame: React.FC<{ children: React.ReactNode; footerNote?: string }> = ({ children, footerNote }) => {
@@ -122,6 +123,7 @@ export const AuthScreens: React.FC = () => {
   const [username, setUsername] = useState('');
   const [usernameEdited, setUsernameEdited] = useState(false);
   const [localError, setLocalError] = useState<string | null>(null);
+  const [agreed, setAgreed] = useState(false);
 
   const ink = isDarkMode ? 'text-[#F5F5F5]' : 'text-[#111111]';
   const soft = isDarkMode ? 'text-[#A8A8A8]' : 'text-slate-500';
@@ -144,6 +146,10 @@ export const AuthScreens: React.FC = () => {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setLocalError(null);
+    if (!agreed) {
+      setLocalError('Please agree to the Terms of Service and Privacy Policy to continue.');
+      return;
+    }
     if (isLogin) {
       await login(email, password);
       return;
@@ -169,6 +175,11 @@ export const AuthScreens: React.FC = () => {
   };
 
   const handleGoogle = async () => {
+    setLocalError(null);
+    if (!agreed) {
+      setLocalError('Please agree to the Terms of Service and Privacy Policy to continue.');
+      return;
+    }
     await loginWithGoogle();
   };
 
@@ -399,6 +410,40 @@ export const AuthScreens: React.FC = () => {
             </button>
           </div>
         )}
+
+        <div className={`rounded-xl border px-3.5 py-3 ${isDarkMode ? 'border-white/[0.08] bg-white/[0.02]' : 'border-black/[0.06] bg-[#FAFAFA]'}`}>
+          <div className="flex items-start gap-2.5">
+            <input
+              id="auth-terms"
+              type="checkbox"
+              checked={agreed}
+              onChange={(e) => {
+                setAgreed(e.target.checked);
+                if (e.target.checked) setLocalError(null);
+              }}
+              className="mt-0.5 h-4 w-4 shrink-0 rounded accent-[#0095F6]"
+            />
+            <label htmlFor="auth-terms" className={`cursor-pointer text-[12px] leading-relaxed ${soft}`}>
+              I agree to Sanairo&apos;s Terms of Service and Privacy Policy.
+            </label>
+          </div>
+          <div className="mt-1.5 flex flex-wrap gap-x-3 gap-y-1 pl-6 text-[11.5px]">
+            <button
+              type="button"
+              onClick={() => void openLegalUrl(TERMS_URL)}
+              className={`font-semibold underline underline-offset-2 ${ink}`}
+            >
+              Read Terms of Service
+            </button>
+            <button
+              type="button"
+              onClick={() => void openLegalUrl(PRIVACY_URL)}
+              className={`font-semibold underline underline-offset-2 ${ink}`}
+            >
+              Read Privacy Policy
+            </button>
+          </div>
+        </div>
 
         {errorBox(localError || error, () => {
           setLocalError(null);

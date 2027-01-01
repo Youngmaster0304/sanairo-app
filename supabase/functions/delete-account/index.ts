@@ -44,16 +44,40 @@ serve(async (req) => {
 
   // 2) Erase the user's rows first (best-effort per table: a missing table or
   //    an already-empty one must not strand the auth record half-deleted).
+  //    Clear non-cascading references first so the final auth deletion cannot
+  //    fail on a foreign-key constraint.
+  try {
+    await admin.from("event_tickets").update({ checked_in_by: null }).eq("checked_in_by", user.id);
+  } catch (_e) {
+    // Column/table may differ across snapshots.
+  }
+
   const ownedTables: Array<[string, string]> = [
     ["post_hidden", "user_id"],
     ["post_saves", "user_id"],
     ["post_reposts", "user_id"],
     ["post_reports", "reporter_id"],
+    ["post_shares", "user_id"],
     ["event_tickets", "user_id"],
     ["event_rsvps", "user_id"],
+    ["community_post_likes", "user_id"],
     ["community_posts", "author_id"],
     ["community_members", "user_id"],
+    ["community_blocks", "blocked_by"],
     ["comment_likes", "user_id"],
+    ["content_warnings", "user_id"],
+    ["follow_requests", "requester_id"],
+    ["follow_requests", "target_id"],
+    ["device_tokens", "user_id"],
+    ["messages", "sender_id"],
+    ["conversation_participants", "user_id"],
+    ["feed_cache", "user_id"],
+    ["focus_sessions", "user_id"],
+    ["habit_interventions", "user_id"],
+    ["course_progress", "user_id"],
+    ["subscriptions", "user_id"],
+    ["affiliate_clicks", "user_id"],
+    ["moderation_queue", "reviewed_by"],
     ["stories", "author_id"],
     ["comments", "author_id"],
     ["likes", "user_id"],

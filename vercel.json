@@ -5,6 +5,10 @@
   "installCommand": "npm install",
   "rewrites": [
     { "source": "/app/assets/:path*", "destination": "/assets/:path*" },
+    { "source": "/privacy", "destination": "/privacy.html" },
+    { "source": "/terms", "destination": "/terms.html" },
+    { "source": "/account-deletion", "destination": "/account-deletion.html" },
+    { "source": "/delete-account", "destination": "/account-deletion.html" },
     { "source": "/app/privacy.html", "destination": "/privacy.html" },
     { "source": "/app/favicon.png", "destination": "/favicon.png" },
     { "source": "/app/apple-touch-icon.png", "destination": "/apple-touch-icon.png" },

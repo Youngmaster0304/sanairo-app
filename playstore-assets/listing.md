@@ -1,7 +1,7 @@
-# Sanairo — Google Play listing pack (v1.13.0, versionCode 58)
+# Sanairo — Google Play listing pack (v1.13.1, versionCode 59)
 
 Copy/paste sheet for Play Console. Everything here matches the build in
-`Sanairo-Play-1.13.0.aab`.
+`Sanairo-Play-1.13.1.aab` (and the same 1.13.1 code on `https://sanairo.com/app`).
 
 ## Store listing
 
@@ -49,8 +49,9 @@ Questions or feedback: contact.sanairo@gmail.com
 
 - **Email**: contact.sanairo@gmail.com (same address shown on sanairo.com)
 - **Website**: https://sanairo.com
-- **Privacy policy URL**: https://sanairo.com/privacy  (temporary until the Vercel landing project serves it: https://youngmaster0304.github.io/sanairo/privacy.html)
-- **Account deletion URL** (if the form asks): https://youngmaster0304.github.io/sanairo/privacy.html (the policy explains in-app deletion at Profile → menu → Delete account)
+- **Privacy policy URL**: https://sanairo.com/privacy
+- **Terms of Service URL**: https://sanairo.com/terms
+- **Account deletion URL** (Play Data safety → Data deletion): https://sanairo.com/account-deletion (explains both in-app deletion at Profile → menu → Delete account and email requests)
 
 ## App access (for Google review)
 
@@ -77,7 +78,9 @@ Data collected and shared — all encrypted in transit:
 | Crash logs / diagnostics | No | No | — | — |
 
 - Data **not** collected: location, financial info, health, contacts, calendar, web browsing history, app interactions analytics.
-- **Data deletion**: users can delete their account in-app (Profile → menu → Delete account) and the privacy policy explains the process; account deletion URL if asked: https://youngmaster0304.github.io/sanairo/privacy.html#retention-and-deletion
+- **Data deletion**: users can delete their account in-app (Profile → menu → Delete account → Delete permanently), which erases profile, posts, messages, stories, comments, follows, community memberships and push tokens from live systems; backups and CDN caches purge within 90 days. Public deletion page: https://sanairo.com/account-deletion
+- **Consent / acceptance**: sign-up and login require ticking "I agree to Sanairo's Terms of Service and Privacy Policy"; both documents are linked on the auth screen and in Profile → menu, and are reachable without an account.
+- **UGC controls**: in-app reporting for posts, comments, messages and accounts; block/mute/restrict; private accounts; automated content-safety checks on media and captions; terms prohibit objectionable content (CSAM, sexual content, hate, harassment, violence, illegal activity, spam, impersonation).
 - **Security practices**: data encrypted in transit (HTTPS). No independent security review.
 
 ## Content rating questionnaire
@@ -111,7 +114,7 @@ Data collected and shared — all encrypted in transit:
 
 ## Release flow (personal Play Console account)
 
-1. Create the app (above), upload `Sanairo-Play-1.13.0.aab` to **Closed testing → Alpha**.
+1. Create the app (above), upload `Sanairo-Play-1.13.1.aab` (versionCode 59) to **Closed testing → Alpha**.
 2. Add at least **12 testers** (emails or a Google Group). Testers accept the opt-in link, install from Play, and keep the app installed for **14 continuous days** (calendar days; spots do not have to be active users, but all 12 must be opted in — keep a couple of spares in case someone opts out).
 3. While testing runs, complete store listing, data safety, content rating and target audience; fix anything testers find.
 4. After 14 days with ≥12 testers, apply for **Production access** (Play Console → Dashboard → Apply). Google reviews the application (usually a few days).
